@@ -12,6 +12,7 @@
   const hudLevel = document.getElementById("hud-level");
   const hudGems = document.getElementById("hud-gems");
   const hudScore = document.getElementById("hud-score");
+  const hudTimer = document.getElementById("hud-timer");
   const hudDragonState = document.getElementById("hud-dragon-state");
   const hudWakeFill = document.getElementById("hud-wake-fill");
   const hudHint = document.getElementById("hud-hint");
@@ -338,6 +339,7 @@
     mode: "start", // "start" | "playing" | "paused" | "levelComplete" | "gameover" | "victory"
     levelIndex: 0,
     score: 0,
+    elapsedTime: 0,
     time: 0,
     cameraShake: 0,
     player: null,
@@ -469,6 +471,7 @@
   function startGame() {
     sfx.ensureContext();
     state.score = 0;
+    state.elapsedTime = 0;
     loadLevel(0);
     state.mode = "playing";
     showOverlay(null);
@@ -702,12 +705,20 @@
     return false;
   }
 
+  function formatTime(seconds) {
+    const totalSeconds = Math.max(0, Math.floor(seconds));
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
   function updateHud() {
     const collected = state.gems.filter((g) => g.collected).length;
     const total = state.gems.length;
     hudLevel.textContent = `${state.levelIndex + 1} / ${LEVELS.length}`;
     hudGems.textContent = `${collected} / ${total}`;
     hudScore.textContent = `${state.score}`;
+    hudTimer.textContent = formatTime(state.elapsedTime);
 
     const d = state.dragon;
     if (!d) return;
@@ -729,16 +740,18 @@
 
   function endGame(won, reasonText) {
     state.mode = won ? "victory" : "gameover";
+    const finalTime = formatTime(state.elapsedTime);
+    updateHud();
     if (won) {
       sfx.playWin();
       endEyebrow.textContent = "LEGENDARY THIEF";
       endHeading.textContent = "Escaped the Dragon Cave!";
-      endSummary.textContent = `You plundered all three chambers and escaped with ${state.score} gold without perishing to the Wyrm.`;
+      endSummary.textContent = `You plundered all three chambers and escaped with ${state.score} gold in ${finalTime} without perishing to the Wyrm.`;
     } else {
       sfx.playDefeat();
       endEyebrow.textContent = "FATE SEALED";
       endHeading.textContent = "Consumed by Dragonfire";
-      endSummary.textContent = `${reasonText} Final Gold: ${state.score}.`;
+      endSummary.textContent = `${reasonText} Final Gold: ${state.score} | Time: ${finalTime}.`;
     }
     showOverlay(overlayEnd);
   }
@@ -762,6 +775,8 @@
     }
 
     if (state.mode !== "playing") return;
+
+    state.elapsedTime += dt;
 
     if (state.bannerTimer > 0) state.bannerTimer = Math.max(0, state.bannerTimer - dt);
     if (state.cameraShake > 0) state.cameraShake = Math.max(0, state.cameraShake - dt * 18);
@@ -1017,7 +1032,7 @@
         if (state.levelIndex + 1 < LEVELS.length) {
           sfx.playUnlock();
           state.mode = "levelComplete";
-          levelSummary.textContent = `Chamber cleared! ${stealthBonus > 0 ? `Stealth Bonus: +${stealthBonus} gold. ` : ""}Total Gold: ${state.score}.`;
+          levelSummary.textContent = `Chamber cleared! ${stealthBonus > 0 ? `Stealth Bonus: +${stealthBonus} gold. ` : ""}Total Gold: ${state.score} | Time: ${formatTime(state.elapsedTime)}.`;
           showOverlay(overlayLevel);
         } else {
           endGame(true, "");
