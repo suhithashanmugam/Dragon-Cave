@@ -54,7 +54,7 @@
         this.ctx = new AudioCtx();
       }
       if (this.ctx.state === "suspended") {
-        this.ctx.resume().catch(() => {});
+        this.ctx.resume().catch(() => { });
       }
       return this.ctx;
     }
@@ -1136,8 +1136,8 @@
       d.state === "awake"
         ? `rgba(255, 70, 45, ${ringAlpha})`
         : d.state === "stirring"
-        ? `rgba(240, 185, 91, ${ringAlpha})`
-        : `rgba(110, 220, 200, ${ringAlpha})`;
+          ? `rgba(240, 185, 91, ${ringAlpha})`
+          : `rgba(110, 220, 200, ${ringAlpha})`;
     ctx.setLineDash([8, 8]);
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -1437,12 +1437,18 @@
 
   function drawPlayer() {
     const p = state.player;
+    const stride = p.moving ? Math.sin(state.time * (p.sneaking ? 9 : 15)) : 0;
+    const sway = p.moving ? Math.cos(state.time * (p.sneaking ? 9 : 15)) * 1.4 : Math.sin(state.time * 2.2) * 0.5;
+    const cloakMain = p.sneaking ? "#215c59" : "#2f4e82";
+    const cloakDark = p.sneaking ? "#143d3b" : "#1c2f52";
+    const cloakTrim = p.sneaking ? "#69e0cb" : "#e3b354";
+
     ctx.save();
     ctx.translate(p.x, p.y);
 
     // Sneak cloak aura
     if (p.sneaking) {
-      ctx.strokeStyle = "rgba(70, 224, 194, 0.5)";
+      ctx.strokeStyle = "rgba(70, 224, 194, 0.52)";
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
@@ -1453,34 +1459,143 @@
 
     ctx.rotate(p.angle);
 
-    // Shadow
-    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    // Dash wind trail
+    if (p.dashTimer > 0) {
+      ctx.strokeStyle = "rgba(155, 232, 255, 0.5)";
+      ctx.lineWidth = 2;
+      for (const wy of [-6, 0, 6]) {
+        ctx.beginPath();
+        ctx.moveTo(-p.r - 12, wy);
+        ctx.lineTo(-p.r + 2, wy);
+        ctx.stroke();
+      }
+    }
+
+    // Ground shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
     ctx.beginPath();
-    ctx.arc(0, 3, p.r, 0, Math.PI * 2);
+    ctx.ellipse(-1, 2.5, p.r * 1.05, p.r * 0.92, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Cloak & shoulders
-    ctx.fillStyle = p.sneaking ? "#2a6e6a" : "#3a568a";
-    ctx.strokeStyle = "#dce6ff";
-    ctx.lineWidth = 1.6;
+    // Stepping leather boots
+    ctx.fillStyle = "#3b2516";
+    ctx.strokeStyle = "#1c1008";
+    ctx.lineWidth = 1;
+    for (const [side, offset] of [[-1, stride * 4], [1, -stride * 4]]) {
+      ctx.beginPath();
+      ctx.ellipse(3 + offset, side * 5.5, 4.5, 2.7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Flowing travel cloak & cape tail
+    const cloakGrad = ctx.createLinearGradient(-p.r - 6, 0, p.r * 0.7, 0);
+    cloakGrad.addColorStop(0, cloakDark);
+    cloakGrad.addColorStop(1, cloakMain);
+    ctx.fillStyle = cloakGrad;
+    ctx.strokeStyle = cloakTrim;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+    ctx.moveTo(4, -p.r + 2);
+    ctx.quadraticCurveTo(-p.r * 1.15, -p.r * 0.75 + sway * 0.5, -p.r - 6, sway);
+    ctx.quadraticCurveTo(-p.r * 1.15, p.r * 0.75 + sway * 0.5, 4, p.r - 2);
+    ctx.quadraticCurveTo(p.r * 0.6, 0, 4, -p.r + 2);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Explorer hood
-    ctx.fillStyle = p.sneaking ? "#1c4a47" : "#223459";
+    // Leather adventurer backpack & bedroll
+    ctx.fillStyle = "#694124";
+    ctx.strokeStyle = "#2e1a0d";
+    ctx.lineWidth = 1.2;
+    roundedRectPath(ctx, -11, -6.5, 7, 13, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#9c7b4f";
+    ctx.fillRect(-10.5, -5.5, 2.2, 11);
+
+    // Shoulder pauldrons & tunic chest
+    ctx.fillStyle = "#4d3524";
+    ctx.strokeStyle = "#d9c29c";
+    ctx.lineWidth = 1.1;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(1, side * 8.5, 5.2, 3.6, side * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Left arm & silver dungeon dagger
+    ctx.strokeStyle = "#8a9ab8";
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.arc(-2, 0, p.r * 0.65, 0, Math.PI * 2);
+    ctx.moveTo(4, -9);
+    ctx.lineTo(13, -10.5);
+    ctx.stroke();
+    ctx.fillStyle = "#d8b25c";
+    ctx.fillRect(4, -10.5, 2.2, 3);
+
+    // Right arm & brass lantern
+    ctx.strokeStyle = "#5c3b23";
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(3, 8.5);
+    ctx.lineTo(11, 9.5);
+    ctx.stroke();
+
+    const lx = p.r * 0.96;
+    const ly = 9.5;
+    const lanternGlow = ctx.createRadialGradient(lx, ly, 1, lx, ly, 13);
+    lanternGlow.addColorStop(0, "rgba(255, 232, 135, 0.85)");
+    lanternGlow.addColorStop(1, "rgba(255, 175, 65, 0)");
+    ctx.fillStyle = lanternGlow;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 13, 0, Math.PI * 2);
     ctx.fill();
 
-    // Held lantern in front hand
-    const lx = p.r * 0.92;
-    const ly = 5;
-    ctx.fillStyle = "#ffe07d";
+    ctx.fillStyle = "#c98b32";
+    ctx.strokeStyle = "#3d2608";
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(lx, ly, 4.2, 0, Math.PI * 2);
+    ctx.arc(lx, ly, 4.3, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#fff1a6";
+    ctx.beginPath();
+    ctx.arc(lx + 0.5, ly, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Pointed adventurer hood & shadowed visage
+    ctx.fillStyle = "#f2cfb1";
+    ctx.beginPath();
+    ctx.arc(4.5, 0, 5.2, -Math.PI * 0.45, Math.PI * 0.45);
+    ctx.fill();
+
+    const hoodGrad = ctx.createRadialGradient(2, -2, 1, 0, 0, 10);
+    hoodGrad.addColorStop(0, cloakMain);
+    hoodGrad.addColorStop(1, cloakDark);
+    ctx.fillStyle = hoodGrad;
+    ctx.strokeStyle = cloakTrim;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(7.5, -5.8);
+    ctx.quadraticCurveTo(2, -8.5, -9, -1);
+    ctx.lineTo(-12.5, 0);
+    ctx.lineTo(-9, 1);
+    ctx.quadraticCurveTo(2, 8.5, 7.5, 5.8);
+    ctx.quadraticCurveTo(3.8, 0, 7.5, -5.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle hood fold highlight
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(2, -2.5);
+    ctx.lineTo(-8, 0);
+    ctx.stroke();
 
     ctx.restore();
   }
