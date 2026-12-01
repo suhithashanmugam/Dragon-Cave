@@ -661,37 +661,82 @@
   }
 
   function resolveCircleCollisions(entity) {
-    // Cave outer walls
-    entity.x = Math.max(WALL_MARGIN + entity.r, Math.min(WIDTH - WALL_MARGIN - entity.r, entity.x));
-    entity.y = Math.max(WALL_MARGIN + entity.r, Math.min(HEIGHT - WALL_MARGIN - entity.r, entity.y));
+    // Run multiple passes so corners, adjacent walls, and pillars never push an entity into another obstacle
+    for (let pass = 0; pass < 4; pass++) {
+      // Rectangular interior walls
+      for (const w of state.level.walls) {
+        const closestX = Math.max(w.x, Math.min(entity.x, w.x + w.w));
+        const closestY = Math.max(w.y, Math.min(entity.y, w.y + w.h));
+        const dx = entity.x - closestX;
+        const dy = entity.y - closestY;
+        const distSq = dx * dx + dy * dy;
 
-    // Rectangular interior walls
-    for (const w of state.level.walls) {
-      const closestX = Math.max(w.x, Math.min(entity.x, w.x + w.w));
-      const closestY = Math.max(w.y, Math.min(entity.y, w.y + w.h));
-      const dx = entity.x - closestX;
-      const dy = entity.y - closestY;
-      const distSq = dx * dx + dy * dy;
-      if (distSq < entity.r * entity.r) {
-        const dist = Math.sqrt(distSq) || 0.001;
-        const overlap = entity.r - dist;
-        entity.x += (dx / dist) * overlap;
-        entity.y += (dy / dist) * overlap;
+        if (distSq === 0) {
+          // Center is inside the wall; eject along the shallowest face
+          const leftPen = entity.x - w.x;
+          const rightPen = w.x + w.w - entity.x;
+          const topPen = entity.y - w.y;
+          const bottomPen = w.y + w.h - entity.y;
+          const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
+          if (minPen === leftPen) entity.x = w.x - entity.r;
+          else if (minPen === rightPen) entity.x = w.x + w.w + entity.r;
+          else if (minPen === topPen) entity.y = w.y - entity.r;
+          else entity.y = w.y + w.h + entity.r;
+        } else if (distSq < entity.r * entity.r) {
+          const dist = Math.sqrt(distSq);
+          const overlap = entity.r - dist;
+          entity.x += (dx / dist) * overlap;
+          entity.y += (dy / dist) * overlap;
+        }
       }
-    }
 
-    // Stalagmite pillars
-    for (const pillar of state.level.pillars) {
-      const dx = entity.x - pillar.x;
-      const dy = entity.y - pillar.y;
-      const minDist = entity.r + pillar.r;
-      const dist = Math.hypot(dx, dy) || 0.001;
-      if (dist < minDist) {
-        const overlap = minDist - dist;
-        entity.x += (dx / dist) * overlap;
-        entity.y += (dy / dist) * overlap;
+      // Stalagmite pillars
+      for (const pillar of state.level.pillars) {
+        const dx = entity.x - pillar.x;
+        const dy = entity.y - pillar.y;
+        const minDist = entity.r + pillar.r;
+        const distSq = dx * dx + dy * dy;
+        if (distSq === 0) {
+          entity.x = pillar.x + minDist;
+        } else if (distSq < minDist * minDist) {
+          const dist = Math.sqrt(distSq);
+          const overlap = minDist - dist;
+          entity.x += (dx / dist) * overlap;
+          entity.y += (dy / dist) * overlap;
+        }
       }
+
+      // Cave outer walls (clamped last on each pass so inner pushes never cross outside)
+      entity.x = Math.max(WALL_MARGIN + entity.r, Math.min(WIDTH - WALL_MARGIN - entity.r, entity.x));
+      entity.y = Math.max(WALL_MARGIN + entity.r, Math.min(HEIGHT - WALL_MARGIN - entity.r, entity.y));
     }
+  }
+
+  function movePlayerWithCollisions(player, dx, dy) {
+    const dist = Math.hypot(dx, dy);
+    const maxStep = Math.max(2, player.r * 0.45);
+    const steps = Math.max(1, Math.ceil(dist / maxStep));
+    const stepX = dx / steps;
+    const stepY = dy / steps;
+
+    for (let i = 0; i < steps; i++) {
+      player.x += stepX;
+      player.y += stepY;
+      resolveCircleCollisions(player);
+    }
+  }
+
+  function segmentIntersectsCircle(ax, ay, bx, by, cx, cy, radius) {
+    const abx = bx - ax;
+    const aby = by - ay;
+    const lenSq = abx * abx + aby * aby;
+    if (lenSq === 0) {
+      return Math.hypot(cx - ax, cy - ay) <= radius;
+    }
+    const t = Math.max(0, Math.min(1, ((cx - ax) * abx + (cy - ay) * aby) / lenSq));
+    const closestX = ax + t * abx;
+    const closestY = ay + t * aby;
+    return (cx - closestX) ** 2 + (cy - closestY) ** 2 <= radius * radius;
   }
 
   function pointHitsObstacle(x, y, radius) {
@@ -795,33 +840,43 @@
     const d = state.dragon;
 
     // 1. Player Movement
+    const prevPX = p.x;
+    const prevPY = p.y;
     p.sneaking = input.keys.has("ShiftLeft") || input.keys.has("ShiftRight") || input.touchSneak;
     if (p.dashCooldown > 0) p.dashCooldown = Math.max(0, p.dashCooldown - dt);
 
     const move = getMoveVector();
     p.moving = move.x !== 0 || move.y !== 0 || p.dashTimer > 0;
 
+    let moveDX = 0;
+    let moveDY = 0;
     if (p.dashTimer > 0) {
+      const dashStep = Math.min(dt, p.dashTimer);
       p.dashTimer = Math.max(0, p.dashTimer - dt);
-      p.x += p.dashDirX * 440 * dt;
-      p.y += p.dashDirY * 440 * dt;
+      moveDX = p.dashDirX * 440 * dashStep;
+      moveDY = p.dashDirY * 440 * dashStep;
       p.angle = Math.atan2(p.dashDirY, p.dashDirX);
     } else if (move.x !== 0 || move.y !== 0) {
       const speed = p.sneaking ? 102 : 196;
-      p.x += move.x * speed * dt;
-      p.y += move.y * speed * dt;
+      moveDX = move.x * speed * dt;
+      moveDY = move.y * speed * dt;
       p.angle = Math.atan2(move.y, move.x);
     }
 
-    resolveCircleCollisions(p);
+    movePlayerWithCollisions(p, moveDX, moveDY);
 
     // Prevent overlapping dragon body directly; push gently outward & spike wakefulness
-    const distToDragon = Math.hypot(p.x - d.x, p.y - d.y) || 0.001;
+    const dxDragon = p.x - d.x;
+    const dyDragon = p.y - d.y;
+    const distToDragon = Math.hypot(dxDragon, dyDragon);
     const minDragonDist = p.r + d.r - 4;
     if (distToDragon < minDragonDist) {
+      const nx = distToDragon > 0 ? dxDragon / distToDragon : 1;
+      const ny = distToDragon > 0 ? dyDragon / distToDragon : 0;
       const overlap = minDragonDist - distToDragon;
-      p.x += ((p.x - d.x) / distToDragon) * overlap;
-      p.y += ((p.y - d.y) / distToDragon) * overlap;
+      p.x += nx * overlap;
+      p.y += ny * overlap;
+      resolveCircleCollisions(p);
       if (d.state !== "awake") {
         d.wake = Math.min(100, d.wake + 95 * dt);
         if (Math.random() < 0.25) {
@@ -829,6 +884,9 @@
         }
       }
     }
+
+    const dpX = p.x - prevPX;
+    const dpY = p.y - prevPY;
 
     // 2. Noise Trap & Footstep Detection
     let onTrap = null;
@@ -987,39 +1045,54 @@
       }
     }
 
-    // 5. Update Fireballs
+    // 5. Update Fireballs (sub-stepped obstacle checks + swept player collision)
     for (let i = state.fireballs.length - 1; i >= 0; i--) {
       const fb = state.fireballs[i];
-      fb.x += fb.vx * dt;
-      fb.y += fb.vy * dt;
+      const prevFBX = fb.x;
+      const prevFBY = fb.y;
+      const stepDist = Math.hypot(fb.vx * dt, fb.vy * dt);
+      const subSteps = Math.max(1, Math.ceil(stepDist / Math.max(2, fb.r * 0.7)));
+      const subDt = dt / subSteps;
+      let hitWall = false;
+
+      for (let s = 0; s < subSteps; s++) {
+        fb.x += fb.vx * subDt;
+        fb.y += fb.vy * subDt;
+        if (pointHitsObstacle(fb.x, fb.y, fb.r)) {
+          hitWall = true;
+          break;
+        }
+      }
       fb.life -= dt;
 
       if (Math.random() < 0.65) {
         spawnParticles(fb.x, fb.y, "#ff7733", 1, 28);
       }
 
-      if (fb.life <= 0 || pointHitsObstacle(fb.x, fb.y, fb.r)) {
-        spawnParticles(fb.x, fb.y, "#ff5b2e", 8, 70);
-        state.fireballs.splice(i, 1);
-        continue;
-      }
-
-      if (Math.hypot(fb.x - p.x, fb.y - p.y) < fb.r + p.r - 2) {
+      if (segmentIntersectsCircle(prevFBX, prevFBY, fb.x - dpX, fb.y - dpY, prevPX, prevPY, fb.r + p.r - 2)) {
         spawnParticles(p.x, p.y, "#ff5b2e", 24, 130);
         endGame(false, "A blast of dragonfire caught you in the dark.");
         return;
       }
+
+      if (hitWall || fb.life <= 0) {
+        spawnParticles(fb.x, fb.y, "#ff5b2e", 8, 70);
+        state.fireballs.splice(i, 1);
+        continue;
+      }
     }
 
-    // 5b. Autonomous Moving Cave Hazards
+    // 5b. Autonomous Moving Cave Hazards (swept collision prevents dashing through sentinels)
     for (const h of state.hazards) {
+      const prevHX = h.x;
+      const prevHY = h.y;
       h.phase += h.speed * dt;
       h.spin += dt * 4.2;
       const u = 0.5 - 0.5 * Math.cos(h.phase);
       h.x = h.ax + (h.bx - h.ax) * u;
       h.y = h.ay + (h.by - h.ay) * u;
 
-      if (Math.hypot(h.x - p.x, h.y - p.y) < h.r + p.r - 2) {
+      if (segmentIntersectsCircle(prevHX, prevHY, h.x - dpX, h.y - dpY, prevPX, prevPY, h.r + p.r - 2)) {
         spawnParticles(p.x, p.y, "#ff4b3a", 24, 130);
         endGame(false, "A patrolling abyssal sentinel struck you down.");
         return;
