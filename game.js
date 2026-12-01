@@ -223,6 +223,11 @@
         { x: 730, y: 300, color: "#c58bff", size: 18 },
         { x: 892, y: 120, color: "#46e0c2", size: 14 },
       ],
+      hazards: [
+        { ax: 185, ay: 115, bx: 185, by: 485, r: 14, speed: 1.05, phase: 0.0 },
+        { ax: 325, ay: 95, bx: 645, by: 95, r: 14, speed: 1.15, phase: 1.4 },
+        { ax: 805, ay: 135, bx: 805, by: 465, r: 14, speed: 1.1, phase: 2.8 },
+      ],
     },
     {
       name: "The Hoard Sanctum",
@@ -339,6 +344,7 @@
     dragon: null,
     level: null,
     gems: [],
+    hazards: [],
     fireballs: [],
     particles: [],
     noiseRings: [],
@@ -441,6 +447,15 @@
     };
 
     state.gems = def.gems.map((g) => ({ ...g, collected: false, bobOffset: Math.random() * Math.PI * 2 }));
+    state.hazards = (def.hazards || []).map((h) => {
+      const u = 0.5 - 0.5 * Math.cos(h.phase);
+      return {
+        ...h,
+        x: h.ax + (h.bx - h.ax) * u,
+        y: h.ay + (h.by - h.ay) * u,
+        spin: h.phase,
+      };
+    });
     state.fireballs = [];
     state.particles = [];
     state.noiseRings = [];
@@ -960,6 +975,21 @@
       }
     }
 
+    // 5b. Autonomous Moving Cave Hazards
+    for (const h of state.hazards) {
+      h.phase += h.speed * dt;
+      h.spin += dt * 4.2;
+      const u = 0.5 - 0.5 * Math.cos(h.phase);
+      h.x = h.ax + (h.bx - h.ax) * u;
+      h.y = h.ay + (h.by - h.ay) * u;
+
+      if (Math.hypot(h.x - p.x, h.y - p.y) < h.r + p.r - 2) {
+        spawnParticles(p.x, p.y, "#ff4b3a", 24, 130);
+        endGame(false, "A patrolling abyssal sentinel struck you down.");
+        return;
+      }
+    }
+
     // 6. Noise Rings & Particles
     for (let i = state.noiseRings.length - 1; i >= 0; i--) {
       const ring = state.noiseRings[i];
@@ -1055,6 +1085,9 @@
 
     // 9. Sleeping / Awake Dragon
     drawDragon();
+
+    // 9b. Autonomous Moving Cave Hazards
+    drawHazards();
 
     // 10. Player Explorer
     drawPlayer();
@@ -1598,6 +1631,73 @@
     ctx.stroke();
 
     ctx.restore();
+  }
+
+  function drawHazards() {
+    for (const h of state.hazards) {
+      ctx.save();
+
+      // Faint patrol track & endpoint anchors so the path is readable
+      ctx.strokeStyle = "rgba(255, 75, 58, 0.24)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(h.ax, h.ay);
+      ctx.lineTo(h.bx, h.by);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "rgba(255, 95, 75, 0.35)";
+      for (const [ex, ey] of [[h.ax, h.ay], [h.bx, h.by]]) {
+        ctx.beginPath();
+        ctx.arc(ex, ey, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Outer crimson danger glow
+      const pulse = 1 + Math.sin(state.time * 7 + h.phase) * 0.1;
+      const aura = ctx.createRadialGradient(h.x, h.y, 2, h.x, h.y, h.r * 2.1 * pulse);
+      aura.addColorStop(0, "rgba(255, 75, 50, 0.72)");
+      aura.addColorStop(0.55, "rgba(220, 35, 35, 0.28)");
+      aura.addColorStop(1, "rgba(220, 35, 35, 0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, h.r * 2.1 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating spiked obsidian sentinel blades
+      ctx.translate(h.x, h.y);
+      ctx.rotate(h.spin);
+
+      ctx.fillStyle = "#2b1218";
+      ctx.strokeStyle = "#ff684a";
+      ctx.lineWidth = 1.6;
+      const spikes = 6;
+      ctx.beginPath();
+      for (let i = 0; i < spikes * 2; i++) {
+        const ang = (i / (spikes * 2)) * Math.PI * 2;
+        const rad = i % 2 === 0 ? h.r + 3 : h.r * 0.58;
+        const px = Math.cos(ang) * rad;
+        const py = Math.sin(ang) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing molten eye core
+      const coreGrad = ctx.createRadialGradient(0, 0, 1, 0, 0, h.r * 0.55);
+      coreGrad.addColorStop(0, "#fff2a8");
+      coreGrad.addColorStop(0.5, "#ff5b2e");
+      coreGrad.addColorStop(1, "#a81414");
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, h.r * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
   }
 
   function drawFireballs() {
