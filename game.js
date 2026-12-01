@@ -437,6 +437,11 @@
       fireCooldown: 0.9,
       calmTimer: 0,
       breathCharge: 0,
+      breathPhase: 0,
+      tailPhase: 0,
+      eyeOpen: 0,
+      wingFlare: 0,
+      wakeProgress: 0,
       goldPoints: Array.from({ length: 24 }, (_, idx) => {
         const a = (idx / 24) * Math.PI * 2 + (idx % 3) * 0.18;
         const dist = def.dragon.radius * (0.55 + ((idx * 17) % 10) * 0.065);
@@ -774,6 +779,11 @@
       if (dust.x > WIDTH - 10) dust.x = 12;
     }
 
+    if (state.mode === "start" && state.dragon) {
+      state.dragon.breathPhase += dt * 1.65;
+      state.dragon.tailPhase += dt * 1.25;
+    }
+
     if (state.mode !== "playing") return;
 
     state.elapsedTime += dt;
@@ -872,6 +882,17 @@
     }
 
     // 4. Dragon State Machine (Sleeping <-> Stirring -> Awake)
+    const targetWakeProgress = d.state === "awake" ? 1 : d.state === "stirring" ? 0.42 : Math.min(0.28, (d.wake / 100) * 0.35);
+    const targetEyeOpen = d.state === "awake" ? 1 : d.state === "stirring" ? 0.52 : 0;
+    const targetWingFlare = d.state === "awake" ? 1 : d.state === "stirring" ? 0.32 : 0;
+    const animLerp = Math.min(1, dt * (d.state === "awake" ? 5.2 : 3.2));
+
+    d.wakeProgress += (targetWakeProgress - d.wakeProgress) * animLerp;
+    d.eyeOpen += (targetEyeOpen - d.eyeOpen) * Math.min(1, dt * 4.5);
+    d.wingFlare += (targetWingFlare - d.wingFlare) * animLerp;
+    d.breathPhase += dt * (1.65 + d.wakeProgress * 3.6);
+    d.tailPhase += dt * (1.25 + d.wakeProgress * 2.8);
+
     if (d.state !== "awake") {
       d.stirTimer -= dt;
       if (d.state === "sleeping") {
@@ -1365,109 +1386,291 @@
 
   function drawDragon() {
     const d = state.dragon;
-    const breath = Math.sin(state.time * (d.state === "awake" ? 6 : 1.7));
-    const scalePulse = 1 + breath * 0.032;
+    const breathPhase = d.breathPhase ?? state.time * 1.65;
+    const tailPhase = d.tailPhase ?? state.time * 1.25;
+    const wakeP = d.wakeProgress ?? (d.state === "awake" ? 1 : d.state === "stirring" ? 0.42 : 0);
+    const eyeOpen = d.eyeOpen ?? (d.state === "awake" ? 1 : d.state === "stirring" ? 0.52 : 0);
+    const wingFlare = d.wingFlare ?? (d.state === "awake" ? 1 : d.state === "stirring" ? 0.32 : 0);
+
+    // Smooth chest inhalation curve (0..1) and exhale ember factor
+    const breathWave = Math.sin(breathPhase);
+    const inhale = 0.5 + 0.5 * breathWave;
+    const chestScaleX = 1 + breathWave * (0.024 + wakeP * 0.02);
+    const chestScaleY = 1 + breathWave * (0.044 + wakeP * 0.025);
+    const headBob = breathWave * (1.8 + wakeP * 1.4);
 
     ctx.save();
     ctx.translate(d.x, d.y);
-    ctx.rotate(d.facing);
-    ctx.scale(scalePulse, scalePulse);
 
-    // Coiled tail sweeping behind
-    ctx.strokeStyle = "#6e1b18";
-    ctx.lineWidth = 14;
-    ctx.lineCap = "round";
+    // Subtle pulsing heat/ember aura around the dragon
+    const auraRadius = d.r * (1.75 + wakeP * 0.45 + inhale * 0.14);
+    const auraAlpha = 0.14 + wakeP * 0.24 + inhale * 0.08;
+    const aura = ctx.createRadialGradient(0, 0, d.r * 0.3, 0, 0, auraRadius);
+    aura.addColorStop(0, `rgba(255, ${Math.round(115 - wakeP * 40)}, 36, ${auraAlpha})`);
+    aura.addColorStop(0.58, `rgba(215, 58, 28, ${auraAlpha * 0.48})`);
+    aura.addColorStop(1, "rgba(180, 30, 15, 0)");
+    ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.moveTo(-d.r * 0.45, 6);
-    ctx.quadraticCurveTo(-d.r * 1.15, 28, -d.r * 0.95, -24);
-    ctx.stroke();
+    ctx.arc(0, 0, auraRadius, 0, Math.PI * 2);
+    ctx.fill();
 
-    // Folded leathery wings
+    ctx.rotate(d.facing);
+
+    // Grounded Wyrm shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.44)";
+    ctx.beginPath();
+    ctx.ellipse(-5, 4, d.r * 0.88, d.r * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Natural multi-segment sinuous tail with dorsal spikes & barbed tip
+    const tailSegments = 8;
+    const tailPts = [];
+    const tailSwingAmp = 10 + wakeP * 12;
+    for (let i = 0; i <= tailSegments; i++) {
+      const t = i / tailSegments;
+      const baseX = -d.r * (0.48 + t * 1.02);
+      const curlY = Math.sin(t * Math.PI * 0.95) * (16 - wakeP * 8);
+      const swayY = Math.sin(tailPhase - i * 0.62) * (t * tailSwingAmp);
+      const swayX = Math.cos(tailPhase * 0.7 - i * 0.5) * (t * 4);
+      tailPts.push({ x: baseX + swayX, y: curlY + swayY, w: 14 * (1 - t * 0.76) });
+    }
+
+    for (let i = 0; i < tailPts.length - 1; i++) {
+      const a = tailPts[i];
+      const b = tailPts[i + 1];
+      ctx.strokeStyle = "#360e0d";
+      ctx.lineWidth = a.w + 3;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = i % 2 === 0 ? "#8a251f" : "#701b19";
+      ctx.lineWidth = a.w;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+
+      if (i % 2 === 1) {
+        ctx.fillStyle = "#e3b354";
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Barbed spade tail tip aligned with final segment
+    const tailPrev = tailPts[tailPts.length - 2];
+    const tailTip = tailPts[tailPts.length - 1];
+    const tipAngle = Math.atan2(tailTip.y - tailPrev.y, tailTip.x - tailPrev.x);
+    ctx.save();
+    ctx.translate(tailTip.x, tailTip.y);
+    ctx.rotate(tipAngle);
+    ctx.fillStyle = "#b8392b";
+    ctx.strokeStyle = "#2b0c0c";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(10, 0);
+    ctx.lineTo(-2, -6);
+    ctx.lineTo(1, 0);
+    ctx.lineTo(-2, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Articulated bat-like wings (smoothly flare outward when stirring/waking, rise gently with breath)
+    const wingBreath = inhale * (3.5 + wakeP * 2);
     for (const side of [-1, 1]) {
-      ctx.fillStyle = d.state === "awake" ? "#8b241d" : "#5c1a19";
-      ctx.strokeStyle = "#2b0c0c";
+      const spreadY = side * (d.r * (0.78 + wingFlare * 0.62) + wingBreath);
+      const tipX = -d.r * (0.68 + wingFlare * 0.28);
+      const midY = side * (d.r * (0.98 + wingFlare * 0.42) + wingBreath);
+      const elbowX = -2 - wingFlare * 10;
+      const elbowY = side * (16 + wingFlare * 14);
+
+      const wingGrad = ctx.createLinearGradient(-6, side * 12, tipX, spreadY);
+      wingGrad.addColorStop(0, wakeP > 0.6 ? "#9e2920" : "#671d1b");
+      wingGrad.addColorStop(1, "#2f0c0d");
+
+      ctx.fillStyle = wingGrad;
+      ctx.strokeStyle = "#230808";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(-8, side * 12);
-      ctx.quadraticCurveTo(-28, side * (d.r * 0.96), -d.r * 0.72, side * 30);
-      ctx.quadraticCurveTo(-34, side * 16, -12, side * 8);
+      ctx.moveTo(-6, side * 11);
+      ctx.quadraticCurveTo(elbowX - 18, midY, tipX, spreadY * 0.72);
+      ctx.quadraticCurveTo(tipX + 10, spreadY * 0.44, -d.r * 0.6, side * (22 + wingFlare * 12));
+      ctx.quadraticCurveTo(-24, side * 16, -12, side * 9);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-    }
 
-    // Dragon scaled torso
-    const bodyGrad = ctx.createRadialGradient(6, -6, 6, 0, 0, d.r * 0.78);
-    bodyGrad.addColorStop(0, d.state === "awake" ? "#d6452c" : "#a83226");
-    bodyGrad.addColorStop(1, "#4e1413");
-    ctx.fillStyle = bodyGrad;
-    ctx.beginPath();
-    ctx.ellipse(-6, 0, d.r * 0.68, d.r * 0.52, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Dorsal spine ridges
-    ctx.fillStyle = "#f0b95b";
-    for (let i = -3; i <= 1; i++) {
+      // Glowing inner wing veins & bone struts
+      ctx.strokeStyle = `rgba(255, ${Math.round(145 - wakeP * 35)}, 65, ${0.22 + wakeP * 0.38})`;
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.arc(i * 11, 0, 3.2, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(-6, side * 12);
+      ctx.lineTo(elbowX - 14, elbowY);
+      ctx.lineTo(tipX + 4, spreadY * 0.66);
+      ctx.moveTo(elbowX - 14, elbowY);
+      ctx.lineTo(tipX + 12, spreadY * 0.45);
+      ctx.stroke();
     }
 
-    // Head & snout
-    ctx.fillStyle = d.state === "awake" ? "#df4c30" : "#b8392b";
-    ctx.strokeStyle = "#320c0c";
+    // Clawed forelimbs resting atop the gold hoard
+    for (const side of [-1, 1]) {
+      const pawX = d.r * (0.28 + wingFlare * 0.08);
+      const pawY = side * (d.r * 0.44 + wingFlare * 4);
+      ctx.fillStyle = "#8a261f";
+      ctx.strokeStyle = "#2b0c0c";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(pawX, pawY, 9, 5.5, side * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#ead4a8";
+      for (let c = -1; c <= 1; c++) {
+        ctx.beginPath();
+        ctx.arc(pawX + 8, pawY + c * 2.6, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Scaled muscular torso expanding smoothly with breathing
+    ctx.save();
+    ctx.scale(chestScaleX, chestScaleY);
+
+    const bodyGrad = ctx.createRadialGradient(4, -5, 5, -6, 0, d.r * 0.78);
+    bodyGrad.addColorStop(0, wakeP > 0.6 ? "#e04d30" : "#b83929");
+    bodyGrad.addColorStop(0.65, "#7d201a");
+    bodyGrad.addColorStop(1, "#3e0e0e");
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = "#260808";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(d.r * 0.25, -18);
-    ctx.lineTo(d.r * 0.95, -9);
-    ctx.lineTo(d.r * 0.95, 9);
-    ctx.lineTo(d.r * 0.25, 18);
+    ctx.ellipse(-6, 0, d.r * 0.69, d.r * 0.54, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle glowing ember seams along the chest/ribs
+    ctx.strokeStyle = `rgba(255, 130, 50, ${0.12 + inhale * 0.16 + wakeP * 0.3})`;
+    ctx.lineWidth = 1.5;
+    for (const ribX of [-20, -10, 0, 10]) {
+      ctx.beginPath();
+      ctx.arc(ribX, 0, d.r * 0.34, -0.7, 0.7);
+      ctx.stroke();
+    }
+
+    // Dorsal golden-bronze spine ridges
+    for (let i = -3; i <= 1; i++) {
+      ctx.fillStyle = "#e8b454";
+      ctx.strokeStyle = "#4d2c0b";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(i * 11, 0, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Neck & sculpted horned head (extends slightly forward and bobs subtly with breath)
+    const neckShift = wakeP * 6 + headBob * 0.45;
+    ctx.save();
+    ctx.translate(neckShift, 0);
+
+    // Neck bridge
+    ctx.fillStyle = "#91281f";
+    ctx.beginPath();
+    ctx.ellipse(d.r * 0.24, 0, 14, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Head & tapered snout
+    const headGrad = ctx.createLinearGradient(d.r * 0.2, 0, d.r * 0.98, 0);
+    headGrad.addColorStop(0, wakeP > 0.6 ? "#e24f31" : "#bd3b2c");
+    headGrad.addColorStop(1, "#7c2019");
+    ctx.fillStyle = headGrad;
+    ctx.strokeStyle = "#2c0909";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(d.r * 0.2, -18);
+    ctx.quadraticCurveTo(d.r * 0.56, -15, d.r * 0.97, -8);
+    ctx.lineTo(d.r * 1.02, 0);
+    ctx.lineTo(d.r * 0.97, 8);
+    ctx.quadraticCurveTo(d.r * 0.56, 15, d.r * 0.2, 18);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Curved horns
-    ctx.strokeStyle = "#e6cfa0";
-    ctx.lineWidth = 4;
+    // Curved ivory horns
     for (const side of [-1, 1]) {
+      ctx.strokeStyle = "#3a1e0e";
+      ctx.lineWidth = 5.4;
+      ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(d.r * 0.34, side * 14);
-      ctx.quadraticCurveTo(d.r * 0.08, side * 28, -4, side * 24);
+      ctx.moveTo(d.r * 0.34, side * 13);
+      ctx.quadraticCurveTo(d.r * 0.08, side * 29, -6, side * 25);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#ebd7ab";
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.moveTo(d.r * 0.34, side * 13);
+      ctx.quadraticCurveTo(d.r * 0.08, side * 29, -6, side * 25);
       ctx.stroke();
     }
 
-    // Glowing nostrils
-    ctx.fillStyle = d.state === "awake" ? "#ffdf6b" : "#ff6b2e";
+    // Glowing nostrils pulsing warmer on exhale
+    const nostrilGlow = 0.55 + (1 - inhale) * 0.45;
     for (const side of [-1, 1]) {
+      const nx = d.r * 0.89;
+      const ny = side * 4.2;
+      ctx.fillStyle = `rgba(255, 165, 65, ${0.35 * nostrilGlow + wakeP * 0.3})`;
       ctx.beginPath();
-      ctx.arc(d.r * 0.86, side * 4.5, 2.3, 0, Math.PI * 2);
+      ctx.arc(nx, ny, 4.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = wakeP > 0.6 ? "#fff08a" : "#ff7b2e";
+      ctx.beginPath();
+      ctx.arc(nx, ny, 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Eyes (shut when sleeping, amber slit when stirring, blazing crimson when awake)
+    // Smoothly opening dragon eyes (from peaceful sleeping lid -> glowing amber slit -> blazing eye)
     for (const side of [-1, 1]) {
-      const ey = side * 9;
-      const ex = d.r * 0.52;
-      if (d.state === "sleeping") {
+      const ey = side * 9.5;
+      const ex = d.r * 0.54;
+      if (eyeOpen < 0.08) {
         ctx.strokeStyle = "#2b0c0c";
-        ctx.lineWidth = 2.2;
+        ctx.lineWidth = 2.3;
         ctx.beginPath();
-        ctx.moveTo(ex - 4, ey);
-        ctx.lineTo(ex + 4, ey);
+        ctx.moveTo(ex - 4.5, ey);
+        ctx.quadraticCurveTo(ex, ey + side * 2.2, ex + 4.5, ey);
         ctx.stroke();
       } else {
-        ctx.fillStyle = d.state === "awake" ? "#ffea61" : "#ff9b2e";
+        const eyeGlow = ctx.createRadialGradient(ex, ey, 1, ex, ey, 9 * eyeOpen);
+        eyeGlow.addColorStop(0, wakeP > 0.6 ? "rgba(255, 235, 110, 0.85)" : "rgba(255, 155, 45, 0.6)");
+        eyeGlow.addColorStop(1, "rgba(255, 100, 20, 0)");
+        ctx.fillStyle = eyeGlow;
         ctx.beginPath();
-        ctx.ellipse(ex, ey, 4.5, 3, 0, 0, Math.PI * 2);
+        ctx.arc(ex, ey, 9 * eyeOpen, 0, Math.PI * 2);
         ctx.fill();
+
+        ctx.fillStyle = wakeP > 0.6 ? "#ffef70" : "#ff9b2e";
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, 4.6, 3.2 * eyeOpen, 0, 0, Math.PI * 2);
+        ctx.fill();
+
         ctx.fillStyle = "#190404";
-        ctx.fillRect(ex - 0.8, ey - 2.5, 1.6, 5);
+        ctx.fillRect(ex - 0.8, ey - 2.6 * eyeOpen, 1.6, 5.2 * eyeOpen);
       }
     }
 
     ctx.restore();
+    ctx.restore();
 
-    // Floating Zzz when asleep
+    // Floating Zzz when deeply asleep
     if (d.state === "sleeping") {
       ctx.save();
       ctx.font = "bold 16px Georgia, serif";
