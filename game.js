@@ -1,0 +1,1609 @@
+(() => {
+  "use strict";
+
+  const WIDTH = 960;
+  const HEIGHT = 600;
+  const WALL_MARGIN = 34;
+
+  // DOM Elements
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+
+  const hudLevel = document.getElementById("hud-level");
+  const hudGems = document.getElementById("hud-gems");
+  const hudScore = document.getElementById("hud-score");
+  const hudDragonState = document.getElementById("hud-dragon-state");
+  const hudWakeFill = document.getElementById("hud-wake-fill");
+  const hudHint = document.getElementById("hud-hint");
+
+  const overlayStart = document.getElementById("overlay-start");
+  const overlayPause = document.getElementById("overlay-pause");
+  const overlayLevel = document.getElementById("overlay-level");
+  const overlayEnd = document.getElementById("overlay-end");
+
+  const levelSummary = document.getElementById("level-summary");
+  const endEyebrow = document.getElementById("end-eyebrow");
+  const endHeading = document.getElementById("end-heading");
+  const endSummary = document.getElementById("end-summary");
+
+  const btnStart = document.getElementById("btn-start");
+  const btnPause = document.getElementById("btn-pause");
+  const btnMute = document.getElementById("btn-mute");
+  const btnResume = document.getElementById("btn-resume");
+  const btnRestartPause = document.getElementById("btn-restart-pause");
+  const btnNextLevel = document.getElementById("btn-next-level");
+  const btnPlayAgain = document.getElementById("btn-play-again");
+
+  const touchSneakBtn = document.getElementById("touch-sneak");
+  const touchDashBtn = document.getElementById("touch-dash");
+
+  // ---------------------------------------------------------------------------
+  // Procedural Web Audio Synthesizer (no external audio assets required)
+  // ---------------------------------------------------------------------------
+  class SoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+    }
+
+    ensureContext() {
+      if (this.muted) return null;
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    }
+
+    toggleMute() {
+      this.muted = !this.muted;
+      return this.muted;
+    }
+
+    playTone(freq, duration, type = "sine", volume = 0.1, slideTo = null, delay = 0) {
+      const ac = this.ensureContext();
+      if (!ac) return;
+      const now = ac.currentTime + delay;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + duration);
+      }
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    }
+
+    playStep(loud = false) {
+      this.playTone(loud ? 170 : 105, loud ? 0.09 : 0.05, "triangle", loud ? 0.09 : 0.03, 55);
+    }
+
+    playDash() {
+      this.playTone(260, 0.16, "sine", 0.08, 95);
+    }
+
+    playGem() {
+      this.playTone(587.33, 0.14, "sine", 0.11, null, 0);
+      this.playTone(880.0, 0.18, "triangle", 0.1, null, 0.06);
+      this.playTone(1174.66, 0.24, "sine", 0.09, null, 0.12);
+    }
+
+    playUnlock() {
+      this.playTone(392.0, 0.22, "triangle", 0.11, null, 0);
+      this.playTone(523.25, 0.24, "triangle", 0.11, null, 0.1);
+      this.playTone(783.99, 0.36, "sine", 0.12, null, 0.2);
+    }
+
+    playSnore() {
+      this.playTone(74, 0.55, "sawtooth", 0.04, 52);
+    }
+
+    playRoar() {
+      this.playTone(135, 0.65, "sawtooth", 0.18, 46, 0);
+      this.playTone(95, 0.72, "square", 0.11, 38, 0.05);
+    }
+
+    playFire() {
+      this.playTone(220, 0.25, "sawtooth", 0.09, 75);
+    }
+
+    playWin() {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((n, idx) => {
+        this.playTone(n, 0.28, "triangle", 0.11, null, idx * 0.09);
+      });
+    }
+
+    playDefeat() {
+      this.playTone(210, 0.25, "sawtooth", 0.12, 130, 0);
+      this.playTone(140, 0.42, "sawtooth", 0.12, 58, 0.18);
+    }
+  }
+
+  const sfx = new SoundEngine();
+
+  // ---------------------------------------------------------------------------
+  // Level Definitions
+  // ---------------------------------------------------------------------------
+  const LEVELS = [
+    {
+      name: "The Whispering Hollow",
+      hint: "Collect all 4 relics to unseal the Runic Gate. Hold Shift near bones or the Wyrm.",
+      playerStart: { x: 96, y: 500 },
+      dragon: {
+        x: 485,
+        y: 295,
+        radius: 56,
+        listenRadius: 215,
+        stirPeriod: 9.5,
+        stirDuration: 2.6,
+        facing: Math.PI * 0.85,
+      },
+      exit: { x: 874, y: 96, radius: 28 },
+      walls: [],
+      pillars: [
+        { x: 240, y: 185, r: 34 },
+        { x: 265, y: 420, r: 32 },
+        { x: 485, y: 118, r: 30 },
+        { x: 695, y: 235, r: 36 },
+        { x: 680, y: 445, r: 34 },
+      ],
+      noiseTraps: [
+        { x: 195, y: 315, r: 28, kind: "bones" },
+        { x: 375, y: 220, r: 30, kind: "puddle" },
+        { x: 585, y: 392, r: 30, kind: "bones" },
+        { x: 760, y: 325, r: 28, kind: "puddle" },
+      ],
+      gems: [
+        { x: 115, y: 105, value: 100, color: "#46e0c2" },
+        { x: 485, y: 500, value: 150, color: "#ffd25a" },
+        { x: 610, y: 170, value: 200, color: "#ff6b8b" },
+        { x: 850, y: 495, value: 150, color: "#78a6ff" },
+      ],
+      crystals: [
+        { x: 74, y: 230, color: "#46e0c2", size: 15 },
+        { x: 350, y: 66, color: "#78a6ff", size: 14 },
+        { x: 896, y: 245, color: "#46e0c2", size: 16 },
+        { x: 380, y: 542, color: "#c58bff", size: 14 },
+      ],
+    },
+    {
+      name: "The Crystal Abyss",
+      hint: "Rock ridges block dragonfire. Watch the Wyrm's amber eyes when it stirs!",
+      playerStart: { x: 96, y: 300 },
+      dragon: {
+        x: 510,
+        y: 300,
+        radius: 60,
+        listenRadius: 235,
+        stirPeriod: 7.8,
+        stirDuration: 2.8,
+        facing: Math.PI,
+      },
+      exit: { x: 874, y: 300, radius: 28 },
+      walls: [
+        { x: 245, y: 34, w: 32, h: 175 },
+        { x: 245, y: 391, w: 32, h: 175 },
+        { x: 715, y: 175, w: 32, h: 250 },
+      ],
+      pillars: [
+        { x: 390, y: 165, r: 30 },
+        { x: 390, y: 435, r: 30 },
+        { x: 615, y: 145, r: 28 },
+        { x: 615, y: 455, r: 28 },
+      ],
+      noiseTraps: [
+        { x: 180, y: 215, r: 27, kind: "puddle" },
+        { x: 345, y: 300, r: 30, kind: "bones" },
+        { x: 510, y: 150, r: 28, kind: "puddle" },
+        { x: 510, y: 450, r: 28, kind: "bones" },
+        { x: 790, y: 115, r: 28, kind: "puddle" },
+        { x: 790, y: 485, r: 28, kind: "bones" },
+      ],
+      gems: [
+        { x: 118, y: 98, value: 150, color: "#46e0c2" },
+        { x: 118, y: 502, value: 150, color: "#78a6ff" },
+        { x: 470, y: 92, value: 200, color: "#ffd25a" },
+        { x: 470, y: 508, value: 200, color: "#ff6b8b" },
+        { x: 632, y: 300, value: 300, color: "#ff9248" },
+      ],
+      crystals: [
+        { x: 262, y: 120, color: "#78a6ff", size: 16 },
+        { x: 262, y: 480, color: "#46e0c2", size: 16 },
+        { x: 730, y: 300, color: "#c58bff", size: 18 },
+        { x: 892, y: 120, color: "#46e0c2", size: 14 },
+      ],
+    },
+    {
+      name: "The Hoard Sanctum",
+      hint: "Final Chamber! The deepest hoard rests beside the Wyrm's claws. Tread like shadow.",
+      playerStart: { x: 96, y: 96 },
+      dragon: {
+        x: 485,
+        y: 305,
+        radius: 64,
+        listenRadius: 255,
+        stirPeriod: 6.4,
+        stirDuration: 3.0,
+        facing: -Math.PI * 0.72,
+      },
+      exit: { x: 874, y: 504, radius: 28 },
+      walls: [
+        { x: 210, y: 195, w: 120, h: 30 },
+        { x: 625, y: 375, w: 120, h: 30 },
+      ],
+      pillars: [
+        { x: 185, y: 448, r: 32 },
+        { x: 410, y: 125, r: 28 },
+        { x: 755, y: 155, r: 34 },
+        { x: 545, y: 475, r: 30 },
+      ],
+      noiseTraps: [
+        { x: 285, y: 112, r: 28, kind: "bones" },
+        { x: 310, y: 325, r: 32, kind: "puddle" },
+        { x: 485, y: 180, r: 28, kind: "bones" },
+        { x: 655, y: 245, r: 32, kind: "bones" },
+        { x: 415, y: 465, r: 30, kind: "puddle" },
+        { x: 765, y: 425, r: 28, kind: "bones" },
+      ],
+      gems: [
+        { x: 108, y: 504, value: 200, color: "#78a6ff" },
+        { x: 382, y: 295, value: 300, color: "#ffd25a" },
+        { x: 595, y: 280, value: 300, color: "#ff6b8b" },
+        { x: 850, y: 105, value: 250, color: "#46e0c2" },
+        { x: 485, y: 528, value: 250, color: "#c58bff" },
+      ],
+      crystals: [
+        { x: 270, y: 210, color: "#ff9248", size: 15 },
+        { x: 685, y: 390, color: "#46e0c2", size: 15 },
+        { x: 896, y: 310, color: "#c58bff", size: 17 },
+        { x: 70, y: 330, color: "#78a6ff", size: 14 },
+      ],
+    },
+  ];
+
+  // ---------------------------------------------------------------------------
+  // Pre-rendered Cavern Floor Texture (for fast 60 FPS rendering)
+  // ---------------------------------------------------------------------------
+  const floorCanvas = document.createElement("canvas");
+  floorCanvas.width = WIDTH;
+  floorCanvas.height = HEIGHT;
+  const floorCtx = floorCanvas.getContext("2d");
+
+  function buildFloorTexture() {
+    floorCtx.fillStyle = "#121520";
+    floorCtx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    // Subtle stone flagstones / mottled cave floor
+    let seed = 4219;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    for (let i = 0; i < 420; i++) {
+      const x = rand() * WIDTH;
+      const y = rand() * HEIGHT;
+      const r = 10 + rand() * 38;
+      const shade = rand() > 0.5 ? "rgba(255,255,255,0.018)" : "rgba(0,0,0,0.14)";
+      floorCtx.fillStyle = shade;
+      floorCtx.beginPath();
+      floorCtx.ellipse(x, y, r, r * (0.55 + rand() * 0.45), rand() * Math.PI, 0, Math.PI * 2);
+      floorCtx.fill();
+    }
+
+    // Subtle floor cracks
+    floorCtx.strokeStyle = "rgba(0, 0, 0, 0.26)";
+    floorCtx.lineWidth = 1.2;
+    for (let i = 0; i < 55; i++) {
+      let cx = rand() * WIDTH;
+      let cy = rand() * HEIGHT;
+      floorCtx.beginPath();
+      floorCtx.moveTo(cx, cy);
+      for (let seg = 0; seg < 4; seg++) {
+        cx += (rand() - 0.5) * 44;
+        cy += (rand() - 0.5) * 44;
+        floorCtx.lineTo(cx, cy);
+      }
+      floorCtx.stroke();
+    }
+  }
+  buildFloorTexture();
+
+  // ---------------------------------------------------------------------------
+  // Game State
+  // ---------------------------------------------------------------------------
+  const input = {
+    keys: new Set(),
+    touchDirs: new Set(),
+    touchSneak: false,
+  };
+
+  const state = {
+    mode: "start", // "start" | "playing" | "paused" | "levelComplete" | "gameover" | "victory"
+    levelIndex: 0,
+    score: 0,
+    time: 0,
+    cameraShake: 0,
+    player: null,
+    dragon: null,
+    level: null,
+    gems: [],
+    fireballs: [],
+    particles: [],
+    noiseRings: [],
+    zzzTimers: 0,
+    ambientDust: [],
+    bannerText: "",
+    bannerTimer: 0,
+  };
+
+  // Seed ambient cavern dust motes
+  for (let i = 0; i < 42; i++) {
+    state.ambientDust.push({
+      x: Math.random() * WIDTH,
+      y: Math.random() * HEIGHT,
+      vx: (Math.random() - 0.5) * 10,
+      vy: -4 - Math.random() * 10,
+      size: 1 + Math.random() * 2,
+      alpha: 0.15 + Math.random() * 0.35,
+    });
+  }
+
+  function roundedRectPath(context, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    context.beginPath();
+    context.moveTo(x + rad, y);
+    context.lineTo(x + w - rad, y);
+    context.quadraticCurveTo(x + w, y, x + w, y + rad);
+    context.lineTo(x + w, y + h - rad);
+    context.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    context.lineTo(x + rad, y + h);
+    context.quadraticCurveTo(x, y + h, x, y + h - rad);
+    context.lineTo(x, y + rad);
+    context.quadraticCurveTo(x, y, x + rad, y);
+    context.closePath();
+  }
+
+  function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = WIDTH * dpr;
+    canvas.height = HEIGHT * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resizeCanvas();
+  window.addEventListener("resize", resizeCanvas);
+
+  function showOverlay(target) {
+    [overlayStart, overlayPause, overlayLevel, overlayEnd].forEach((el) => {
+      el.classList.toggle("visible", el === target);
+    });
+  }
+
+  function showBanner(text, duration = 2.2) {
+    state.bannerText = text;
+    state.bannerTimer = duration;
+  }
+
+  function loadLevel(index) {
+    state.levelIndex = index;
+    const def = LEVELS[index];
+    state.level = def;
+
+    state.player = {
+      x: def.playerStart.x,
+      y: def.playerStart.y,
+      r: 14,
+      angle: 0,
+      stepTimer: 0,
+      dashTimer: 0,
+      dashCooldown: 0,
+      dashDirX: 1,
+      dashDirY: 0,
+      sneaking: false,
+      moving: false,
+    };
+
+    state.dragon = {
+      x: def.dragon.x,
+      y: def.dragon.y,
+      r: def.dragon.radius,
+      listenRadius: def.dragon.listenRadius,
+      stirPeriod: def.dragon.stirPeriod,
+      stirDuration: def.dragon.stirDuration,
+      facing: def.dragon.facing,
+      wake: 0,
+      state: "sleeping", // "sleeping" | "stirring" | "awake"
+      stirTimer: def.dragon.stirPeriod * 0.65,
+      snoreTimer: 1.8,
+      fireCooldown: 0.9,
+      calmTimer: 0,
+      breathCharge: 0,
+      goldPoints: Array.from({ length: 24 }, (_, idx) => {
+        const a = (idx / 24) * Math.PI * 2 + (idx % 3) * 0.18;
+        const dist = def.dragon.radius * (0.55 + ((idx * 17) % 10) * 0.065);
+        return {
+          x: def.dragon.x + Math.cos(a) * dist,
+          y: def.dragon.y + Math.sin(a) * dist * 0.78,
+          r: 5 + (idx % 4) * 2,
+        };
+      }),
+    };
+
+    state.gems = def.gems.map((g) => ({ ...g, collected: false, bobOffset: Math.random() * Math.PI * 2 }));
+    state.fireballs = [];
+    state.particles = [];
+    state.noiseRings = [];
+    state.cameraShake = 0;
+
+    hudHint.innerHTML = def.hint;
+    showBanner(`Depth ${index + 1}: ${def.name}`, 2.6);
+    updateHud();
+  }
+
+  function startGame() {
+    sfx.ensureContext();
+    state.score = 0;
+    loadLevel(0);
+    state.mode = "playing";
+    showOverlay(null);
+  }
+
+  function pauseGame() {
+    if (state.mode === "playing") {
+      state.mode = "paused";
+      showOverlay(overlayPause);
+    } else if (state.mode === "paused") {
+      state.mode = "playing";
+      showOverlay(null);
+    }
+  }
+
+  function triggerDash() {
+    if (state.mode !== "playing") return;
+    const p = state.player;
+    if (p.dashCooldown > 0 || p.dashTimer > 0) return;
+
+    const dir = getMoveVector();
+    const dx = dir.x !== 0 || dir.y !== 0 ? dir.x : Math.cos(p.angle);
+    const dy = dir.x !== 0 || dir.y !== 0 ? dir.y : Math.sin(p.angle);
+    const len = Math.hypot(dx, dy) || 1;
+
+    p.dashDirX = dx / len;
+    p.dashDirY = dy / len;
+    p.dashTimer = 0.18;
+    p.dashCooldown = 1.35;
+
+    sfx.playDash();
+    emitNoiseRing(p.x, p.y, 130, "rgba(255, 195, 110, 0.55)", 14);
+    spawnParticles(p.x, p.y, "#9be8ff", 10, 80);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Input Handling
+  // ---------------------------------------------------------------------------
+  window.addEventListener("keydown", (e) => {
+    const code = e.code;
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)) {
+      e.preventDefault();
+    }
+    input.keys.add(code);
+
+    if (code === "Space") {
+      if (state.mode === "start") {
+        startGame();
+      } else {
+        triggerDash();
+      }
+    } else if (code === "KeyP" || code === "Escape") {
+      if (state.mode === "playing" || state.mode === "paused") {
+        pauseGame();
+      }
+    } else if (code === "KeyR") {
+      if (state.mode === "playing" || state.mode === "paused" || state.mode === "gameover" || state.mode === "victory") {
+        startGame();
+      }
+    } else if (code === "KeyM") {
+      toggleMuteUI();
+    } else if (code === "Enter") {
+      if (state.mode === "start") startGame();
+      else if (state.mode === "levelComplete") advanceLevel();
+      else if (state.mode === "gameover" || state.mode === "victory") startGame();
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    input.keys.delete(e.code);
+  });
+
+  window.addEventListener("blur", () => {
+    input.keys.clear();
+    input.touchDirs.clear();
+    input.touchSneak = false;
+  });
+
+  function toggleMuteUI() {
+    const muted = sfx.toggleMute();
+    btnMute.textContent = muted ? "Sound: OFF" : "Sound: ON";
+  }
+
+  function advanceLevel() {
+    if (state.levelIndex + 1 < LEVELS.length) {
+      loadLevel(state.levelIndex + 1);
+      state.mode = "playing";
+      showOverlay(null);
+    }
+  }
+
+  btnStart.addEventListener("click", startGame);
+  btnPause.addEventListener("click", pauseGame);
+  btnMute.addEventListener("click", toggleMuteUI);
+  btnResume.addEventListener("click", pauseGame);
+  btnRestartPause.addEventListener("click", startGame);
+  btnNextLevel.addEventListener("click", advanceLevel);
+  btnPlayAgain.addEventListener("click", startGame);
+
+  // Touch / Mouse Controls
+  document.querySelectorAll(".touch-btn").forEach((btn) => {
+    const dir = btn.dataset.dir;
+    const activate = (ev) => {
+      ev.preventDefault();
+      input.touchDirs.add(dir);
+    };
+    const deactivate = (ev) => {
+      ev.preventDefault();
+      input.touchDirs.delete(dir);
+    };
+    btn.addEventListener("pointerdown", activate);
+    btn.addEventListener("pointerup", deactivate);
+    btn.addEventListener("pointerleave", deactivate);
+    btn.addEventListener("pointercancel", deactivate);
+  });
+
+  touchSneakBtn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    input.touchSneak = !input.touchSneak;
+    touchSneakBtn.classList.toggle("active", input.touchSneak);
+  });
+
+  touchDashBtn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    triggerDash();
+  });
+
+  function getMoveVector() {
+    let x = 0;
+    let y = 0;
+    if (input.keys.has("KeyW") || input.keys.has("ArrowUp") || input.touchDirs.has("up")) y -= 1;
+    if (input.keys.has("KeyS") || input.keys.has("ArrowDown") || input.touchDirs.has("down")) y += 1;
+    if (input.keys.has("KeyA") || input.keys.has("ArrowLeft") || input.touchDirs.has("left")) x -= 1;
+    if (input.keys.has("KeyD") || input.keys.has("ArrowRight") || input.touchDirs.has("right")) x += 1;
+    if (x !== 0 && y !== 0) {
+      const inv = 1 / Math.SQRT2;
+      x *= inv;
+      y *= inv;
+    }
+    return { x, y };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Physics, Noise, and Entities
+  // ---------------------------------------------------------------------------
+  function emitNoiseRing(x, y, maxRadius, color, wakeSpike = 0) {
+    state.noiseRings.push({
+      x,
+      y,
+      r: 8,
+      maxRadius,
+      alpha: 0.75,
+      color,
+    });
+
+    const d = state.dragon;
+    if (!d || d.state === "awake") return;
+
+    const distToDragon = Math.hypot(x - d.x, y - d.y);
+    if (distToDragon <= d.listenRadius + maxRadius * 0.45) {
+      const prox = 1 - Math.min(1, distToDragon / (d.listenRadius + maxRadius * 0.45));
+      const stirMult = d.state === "stirring" ? 1.85 : 1.0;
+      d.wake = Math.min(100, d.wake + wakeSpike * (0.4 + prox * 0.9) * stirMult);
+    }
+  }
+
+  function spawnParticles(x, y, color, count = 8, speed = 60) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = (0.3 + Math.random() * 0.8) * speed;
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        life: 0.35 + Math.random() * 0.45,
+        maxLife: 0.8,
+        size: 1.8 + Math.random() * 2.5,
+        color,
+      });
+    }
+  }
+
+  function resolveCircleCollisions(entity) {
+    // Cave outer walls
+    entity.x = Math.max(WALL_MARGIN + entity.r, Math.min(WIDTH - WALL_MARGIN - entity.r, entity.x));
+    entity.y = Math.max(WALL_MARGIN + entity.r, Math.min(HEIGHT - WALL_MARGIN - entity.r, entity.y));
+
+    // Rectangular interior walls
+    for (const w of state.level.walls) {
+      const closestX = Math.max(w.x, Math.min(entity.x, w.x + w.w));
+      const closestY = Math.max(w.y, Math.min(entity.y, w.y + w.h));
+      const dx = entity.x - closestX;
+      const dy = entity.y - closestY;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < entity.r * entity.r) {
+        const dist = Math.sqrt(distSq) || 0.001;
+        const overlap = entity.r - dist;
+        entity.x += (dx / dist) * overlap;
+        entity.y += (dy / dist) * overlap;
+      }
+    }
+
+    // Stalagmite pillars
+    for (const pillar of state.level.pillars) {
+      const dx = entity.x - pillar.x;
+      const dy = entity.y - pillar.y;
+      const minDist = entity.r + pillar.r;
+      const dist = Math.hypot(dx, dy) || 0.001;
+      if (dist < minDist) {
+        const overlap = minDist - dist;
+        entity.x += (dx / dist) * overlap;
+        entity.y += (dy / dist) * overlap;
+      }
+    }
+  }
+
+  function pointHitsObstacle(x, y, radius) {
+    if (x - radius < WALL_MARGIN || x + radius > WIDTH - WALL_MARGIN) return true;
+    if (y - radius < WALL_MARGIN || y + radius > HEIGHT - WALL_MARGIN) return true;
+
+    for (const w of state.level.walls) {
+      const cx = Math.max(w.x, Math.min(x, w.x + w.w));
+      const cy = Math.max(w.y, Math.min(y, w.y + w.h));
+      if ((x - cx) ** 2 + (y - cy) ** 2 < radius * radius) return true;
+    }
+
+    for (const p of state.level.pillars) {
+      if (Math.hypot(x - p.x, y - p.y) < radius + p.r) return true;
+    }
+    return false;
+  }
+
+  function updateHud() {
+    const collected = state.gems.filter((g) => g.collected).length;
+    const total = state.gems.length;
+    hudLevel.textContent = `${state.levelIndex + 1} / ${LEVELS.length}`;
+    hudGems.textContent = `${collected} / ${total}`;
+    hudScore.textContent = `${state.score}`;
+
+    const d = state.dragon;
+    if (!d) return;
+    const wakePct = Math.round(d.wake);
+    hudWakeFill.style.width = `${wakePct}%`;
+
+    hudDragonState.classList.remove("sleeping", "stirring", "awake");
+    if (d.state === "awake") {
+      hudDragonState.textContent = "AWAKE!";
+      hudDragonState.classList.add("awake");
+    } else if (d.state === "stirring") {
+      hudDragonState.textContent = "STIRRING";
+      hudDragonState.classList.add("stirring");
+    } else {
+      hudDragonState.textContent = "SLEEPING";
+      hudDragonState.classList.add("sleeping");
+    }
+  }
+
+  function endGame(won, reasonText) {
+    state.mode = won ? "victory" : "gameover";
+    if (won) {
+      sfx.playWin();
+      endEyebrow.textContent = "LEGENDARY THIEF";
+      endHeading.textContent = "Escaped the Dragon Cave!";
+      endSummary.textContent = `You plundered all three chambers and escaped with ${state.score} gold without perishing to the Wyrm.`;
+    } else {
+      sfx.playDefeat();
+      endEyebrow.textContent = "FATE SEALED";
+      endHeading.textContent = "Consumed by Dragonfire";
+      endSummary.textContent = `${reasonText} Final Gold: ${state.score}.`;
+    }
+    showOverlay(overlayEnd);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Main Update Loop
+  // ---------------------------------------------------------------------------
+  function update(dt) {
+    state.time += dt;
+
+    // Ambient dust always drifts smoothly
+    for (const dust of state.ambientDust) {
+      dust.x += dust.vx * dt;
+      dust.y += dust.vy * dt;
+      if (dust.y < 10) {
+        dust.y = HEIGHT - 12;
+        dust.x = Math.random() * WIDTH;
+      }
+      if (dust.x < 10) dust.x = WIDTH - 12;
+      if (dust.x > WIDTH - 10) dust.x = 12;
+    }
+
+    if (state.mode !== "playing") return;
+
+    if (state.bannerTimer > 0) state.bannerTimer = Math.max(0, state.bannerTimer - dt);
+    if (state.cameraShake > 0) state.cameraShake = Math.max(0, state.cameraShake - dt * 18);
+
+    const p = state.player;
+    const d = state.dragon;
+
+    // 1. Player Movement
+    p.sneaking = input.keys.has("ShiftLeft") || input.keys.has("ShiftRight") || input.touchSneak;
+    if (p.dashCooldown > 0) p.dashCooldown = Math.max(0, p.dashCooldown - dt);
+
+    const move = getMoveVector();
+    p.moving = move.x !== 0 || move.y !== 0 || p.dashTimer > 0;
+
+    if (p.dashTimer > 0) {
+      p.dashTimer = Math.max(0, p.dashTimer - dt);
+      p.x += p.dashDirX * 440 * dt;
+      p.y += p.dashDirY * 440 * dt;
+      p.angle = Math.atan2(p.dashDirY, p.dashDirX);
+    } else if (move.x !== 0 || move.y !== 0) {
+      const speed = p.sneaking ? 102 : 196;
+      p.x += move.x * speed * dt;
+      p.y += move.y * speed * dt;
+      p.angle = Math.atan2(move.y, move.x);
+    }
+
+    resolveCircleCollisions(p);
+
+    // Prevent overlapping dragon body directly; push gently outward & spike wakefulness
+    const distToDragon = Math.hypot(p.x - d.x, p.y - d.y) || 0.001;
+    const minDragonDist = p.r + d.r - 4;
+    if (distToDragon < minDragonDist) {
+      const overlap = minDragonDist - distToDragon;
+      p.x += ((p.x - d.x) / distToDragon) * overlap;
+      p.y += ((p.y - d.y) / distToDragon) * overlap;
+      if (d.state !== "awake") {
+        d.wake = Math.min(100, d.wake + 95 * dt);
+        if (Math.random() < 0.25) {
+          emitNoiseRing(p.x, p.y, 90, "rgba(255, 95, 55, 0.7)", 6);
+        }
+      }
+    }
+
+    // 2. Noise Trap & Footstep Detection
+    let onTrap = null;
+    for (const trap of state.level.noiseTraps) {
+      if (Math.hypot(p.x - trap.x, p.y - trap.y) < trap.r + p.r * 0.5) {
+        onTrap = trap;
+        break;
+      }
+    }
+
+    if (p.moving && p.dashTimer <= 0) {
+      p.stepTimer -= dt;
+      const interval = p.sneaking ? 0.42 : 0.24;
+      if (p.stepTimer <= 0) {
+        p.stepTimer = interval;
+
+        if (onTrap && !p.sneaking) {
+          sfx.playStep(true);
+          const trapColor = onTrap.kind === "bones" ? "rgba(255, 130, 80, 0.8)" : "rgba(95, 200, 255, 0.75)";
+          emitNoiseRing(p.x, p.y, 165, trapColor, 18);
+          spawnParticles(p.x, p.y, onTrap.kind === "bones" ? "#e8dec8" : "#70d4ff", 5, 45);
+        } else if (!p.sneaking) {
+          sfx.playStep(false);
+          emitNoiseRing(p.x, p.y, 82, "rgba(240, 210, 145, 0.36)", 6.5);
+        } else {
+          // Sneaking creates only a tiny quiet whisper if right next to the dragon
+          emitNoiseRing(p.x, p.y, 32, "rgba(120, 235, 210, 0.2)", 1.0);
+        }
+      }
+    } else {
+      p.stepTimer = 0.05;
+    }
+
+    // 3. Collect Relics
+    for (const gem of state.gems) {
+      if (!gem.collected && Math.hypot(p.x - gem.x, p.y - gem.y) < p.r + 16) {
+        gem.collected = true;
+        state.score += gem.value;
+        sfx.playGem();
+        spawnParticles(gem.x, gem.y, gem.color, 16, 95);
+
+        const remaining = state.gems.filter((g) => !g.collected).length;
+        if (remaining === 0) {
+          sfx.playUnlock();
+          showBanner("Runic Exit Unsealed! Escape the Chamber!", 2.8);
+          hudHint.innerHTML = "The <strong>Runic Gate</strong> is open! Reach the glowing portal to descend.";
+        } else {
+          showBanner(`Relic claimed! ${remaining} remaining`, 1.5);
+        }
+      }
+    }
+
+    // 4. Dragon State Machine (Sleeping <-> Stirring -> Awake)
+    if (d.state !== "awake") {
+      d.stirTimer -= dt;
+      if (d.state === "sleeping") {
+        if (d.stirTimer <= 0) {
+          d.state = "stirring";
+          d.stirTimer = d.stirDuration;
+          showBanner("The Wyrm stirs in its sleep... stay quiet!", 1.8);
+        } else {
+          d.snoreTimer -= dt;
+          if (d.snoreTimer <= 0) {
+            d.snoreTimer = 2.9;
+            sfx.playSnore();
+            spawnParticles(
+              d.x + Math.cos(d.facing) * (d.r * 0.8),
+              d.y + Math.sin(d.facing) * (d.r * 0.8),
+              "#ff7a3b",
+              4,
+              24
+            );
+          }
+        }
+      } else if (d.state === "stirring") {
+        // Slowly rotate head slightly while dreaming
+        d.facing += Math.sin(state.time * 2.1) * 0.35 * dt;
+        if (d.stirTimer <= 0) {
+          d.state = "sleeping";
+          d.stirTimer = d.stirPeriod;
+        }
+      }
+
+      // Passive wake decay when quiet
+      const decayRate = d.state === "stirring" ? 7 : 15;
+      if (!p.moving || p.sneaking || distToDragon > d.listenRadius) {
+        d.wake = Math.max(0, d.wake - decayRate * dt);
+      }
+
+      // Extra pressure if standing unsneaked very close while stirring
+      if (d.state === "stirring" && distToDragon < d.listenRadius * 0.72 && p.moving && !p.sneaking) {
+        d.wake = Math.min(100, d.wake + 24 * dt);
+      }
+
+      if (d.wake >= 100) {
+        d.state = "awake";
+        d.wake = 100;
+        d.fireCooldown = 0.55;
+        d.breathCharge = 0.45;
+        d.calmTimer = 0;
+        state.cameraShake = 10;
+        sfx.playRoar();
+        showBanner("THE WYRM AWAKENS! Take cover or reach the exit!", 3.0);
+        spawnParticles(d.x, d.y, "#ff5b2e", 26, 140);
+      }
+    } else {
+      // Awake: dragon turns toward the player and breathes fireballs periodically
+      const targetAngle = Math.atan2(p.y - d.y, p.x - d.x);
+      let diff = targetAngle - d.facing;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      d.facing += Math.max(-2.6 * dt, Math.min(2.6 * dt, diff));
+
+      d.fireCooldown -= dt;
+      if (d.fireCooldown <= 0) {
+        // Launch a burst of 3 dragonfire orbs in a tight fan
+        sfx.playFire();
+        const muzzleX = d.x + Math.cos(d.facing) * (d.r + 6);
+        const muzzleY = d.y + Math.sin(d.facing) * (d.r + 6);
+        for (const offset of [-0.16, 0, 0.16]) {
+          const ang = d.facing + offset;
+          state.fireballs.push({
+            x: muzzleX,
+            y: muzzleY,
+            vx: Math.cos(ang) * 285,
+            vy: Math.sin(ang) * 285,
+            r: 8,
+            life: 2.6,
+          });
+        }
+        d.fireCooldown = 1.25;
+      }
+
+      // If player stays silent and far behind pillars, dragon eventually calms down
+      if (distToDragon > d.listenRadius * 1.15 && (!p.moving || p.sneaking)) {
+        d.calmTimer += dt;
+        if (d.calmTimer >= 4.2) {
+          d.state = "stirring";
+          d.wake = 52;
+          d.stirTimer = 2.0;
+          showBanner("The Wyrm loses track of you and grows drowsy...", 2.2);
+        }
+      } else {
+        d.calmTimer = Math.max(0, d.calmTimer - dt * 0.5);
+      }
+    }
+
+    // 5. Update Fireballs
+    for (let i = state.fireballs.length - 1; i >= 0; i--) {
+      const fb = state.fireballs[i];
+      fb.x += fb.vx * dt;
+      fb.y += fb.vy * dt;
+      fb.life -= dt;
+
+      if (Math.random() < 0.65) {
+        spawnParticles(fb.x, fb.y, "#ff7733", 1, 28);
+      }
+
+      if (fb.life <= 0 || pointHitsObstacle(fb.x, fb.y, fb.r)) {
+        spawnParticles(fb.x, fb.y, "#ff5b2e", 8, 70);
+        state.fireballs.splice(i, 1);
+        continue;
+      }
+
+      if (Math.hypot(fb.x - p.x, fb.y - p.y) < fb.r + p.r - 2) {
+        spawnParticles(p.x, p.y, "#ff5b2e", 24, 130);
+        endGame(false, "A blast of dragonfire caught you in the dark.");
+        return;
+      }
+    }
+
+    // 6. Noise Rings & Particles
+    for (let i = state.noiseRings.length - 1; i >= 0; i--) {
+      const ring = state.noiseRings[i];
+      ring.r += (ring.maxRadius * 2.1) * dt;
+      ring.alpha = Math.max(0, 0.72 * (1 - ring.r / ring.maxRadius));
+      if (ring.r >= ring.maxRadius) state.noiseRings.splice(i, 1);
+    }
+
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const pt = state.particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) state.particles.splice(i, 1);
+    }
+
+    // 7. Check Runic Exit Portal
+    const allCollected = state.gems.every((g) => g.collected);
+    if (allCollected) {
+      const ex = state.level.exit;
+      if (Math.hypot(p.x - ex.x, p.y - ex.y) < ex.radius + p.r * 0.4) {
+        const stealthBonus = d.state === "sleeping" ? 200 : d.state === "stirring" ? 100 : 0;
+        state.score += stealthBonus;
+
+        if (state.levelIndex + 1 < LEVELS.length) {
+          sfx.playUnlock();
+          state.mode = "levelComplete";
+          levelSummary.textContent = `Chamber cleared! ${stealthBonus > 0 ? `Stealth Bonus: +${stealthBonus} gold. ` : ""}Total Gold: ${state.score}.`;
+          showOverlay(overlayLevel);
+        } else {
+          endGame(true, "");
+        }
+      }
+    }
+
+    updateHud();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rendering
+  // ---------------------------------------------------------------------------
+  function draw() {
+    ctx.save();
+    if (state.cameraShake > 0.2) {
+      const sx = (Math.random() - 0.5) * state.cameraShake;
+      const sy = (Math.random() - 0.5) * state.cameraShake;
+      ctx.translate(sx, sy);
+    }
+
+    // 1. Pre-rendered stone cave floor
+    ctx.drawImage(floorCanvas, 0, 0);
+
+    if (!state.level) {
+      ctx.restore();
+      return;
+    }
+
+    // 2. Noise Traps (bones & shallow water puddles)
+    for (const trap of state.level.noiseTraps) {
+      drawNoiseTrap(trap);
+    }
+
+    // 3. Dragon Listening Radius & Hoard
+    drawDragonZone();
+
+    // 4. Runic Exit Portal
+    drawExitPortal();
+
+    // 5. Interior Cave Walls & Stalagmite Pillars
+    drawObstacles();
+
+    // 6. Glowing Cave Crystals
+    for (const cry of state.level.crystals) {
+      drawCrystal(cry);
+    }
+
+    // 7. Collectible Relics (Gems)
+    for (const gem of state.gems) {
+      if (!gem.collected) drawGem(gem);
+    }
+
+    // 8. Noise Ripple Rings
+    for (const ring of state.noiseRings) {
+      ctx.save();
+      ctx.globalAlpha = ring.alpha;
+      ctx.strokeStyle = ring.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(ring.x, ring.y, ring.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 9. Sleeping / Awake Dragon
+    drawDragon();
+
+    // 10. Player Explorer
+    drawPlayer();
+
+    // 11. Fireballs & Particles
+    drawFireballs();
+    drawParticles();
+
+    // 12. Outer Jagged Cavern Walls + Dynamic Lantern Darkness Overlay
+    drawCaveBorder();
+    drawLightingOverlay();
+
+    // 13. Floating Dust Motes & In-Canvas Banner
+    drawDustAndBanner();
+
+    ctx.restore();
+  }
+
+  function drawNoiseTrap(trap) {
+    ctx.save();
+    if (trap.kind === "puddle") {
+      const grad = ctx.createRadialGradient(trap.x - 4, trap.y - 4, 4, trap.x, trap.y, trap.r);
+      grad.addColorStop(0, "rgba(75, 165, 220, 0.38)");
+      grad.addColorStop(1, "rgba(22, 62, 102, 0.22)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(trap.x, trap.y, trap.r, trap.r * 0.76, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(135, 215, 255, 0.32)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Subtle shimmer ripple
+      const pulse = ((state.time * 0.9 + trap.x) % 1) * trap.r * 0.65;
+      ctx.strokeStyle = "rgba(180, 235, 255, 0.25)";
+      ctx.beginPath();
+      ctx.arc(trap.x, trap.y, 4 + pulse, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      // Bone & pebble scatter
+      ctx.fillStyle = "rgba(32, 26, 20, 0.45)";
+      ctx.beginPath();
+      ctx.arc(trap.x, trap.y, trap.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#d8ccb2";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      const offsets = [
+        [-10, -6, 8, 5],
+        [-6, 9, 10, -4],
+        [4, -10, 12, 6],
+      ];
+      for (const [x1, y1, x2, y2] of offsets) {
+        ctx.beginPath();
+        ctx.moveTo(trap.x + x1, trap.y + y1);
+        ctx.lineTo(trap.x + x2, trap.y + y2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#b5a68a";
+      for (let i = 0; i < 5; i++) {
+        const a = i * 1.25;
+        ctx.beginPath();
+        ctx.arc(trap.x + Math.cos(a) * 14, trap.y + Math.sin(a) * 11, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawDragonZone() {
+    const d = state.dragon;
+    ctx.save();
+
+    // Hearing radius subtle ring
+    const ringAlpha = d.state === "awake" ? 0.28 : d.state === "stirring" ? 0.22 : 0.1;
+    ctx.strokeStyle =
+      d.state === "awake"
+        ? `rgba(255, 70, 45, ${ringAlpha})`
+        : d.state === "stirring"
+        ? `rgba(240, 185, 91, ${ringAlpha})`
+        : `rgba(110, 220, 200, ${ringAlpha})`;
+    ctx.setLineDash([8, 8]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, d.listenRadius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Gold coin hoard beneath the dragon
+    const hoardGrad = ctx.createRadialGradient(d.x, d.y, 12, d.x, d.y, d.r * 1.35);
+    hoardGrad.addColorStop(0, "rgba(255, 195, 70, 0.26)");
+    hoardGrad.addColorStop(1, "rgba(255, 160, 40, 0)");
+    ctx.fillStyle = hoardGrad;
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, d.r * 1.35, 0, Math.PI * 2);
+    ctx.fill();
+
+    for (const gp of d.goldPoints) {
+      ctx.fillStyle = "#d99b26";
+      ctx.beginPath();
+      ctx.arc(gp.x, gp.y, gp.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffe07d";
+      ctx.beginPath();
+      ctx.arc(gp.x - 1, gp.y - 1, gp.r * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawExitPortal() {
+    const ex = state.level.exit;
+    const unlocked = state.gems.every((g) => g.collected);
+    ctx.save();
+
+    const glow = ctx.createRadialGradient(ex.x, ex.y, 4, ex.x, ex.y, ex.radius * 1.7);
+    if (unlocked) {
+      glow.addColorStop(0, "rgba(85, 255, 215, 0.72)");
+      glow.addColorStop(1, "rgba(70, 224, 194, 0)");
+    } else {
+      glow.addColorStop(0, "rgba(130, 140, 175, 0.22)");
+      glow.addColorStop(1, "rgba(90, 100, 130, 0)");
+    }
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(ex.x, ex.y, ex.radius * 1.7, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Stone archway base
+    ctx.fillStyle = unlocked ? "#163b3b" : "#242836";
+    ctx.strokeStyle = unlocked ? "#46e0c2" : "#5e657d";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(ex.x, ex.y, ex.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Rotating inner rune ring when unlocked
+    ctx.translate(ex.x, ex.y);
+    ctx.rotate(unlocked ? state.time * 1.4 : 0);
+    ctx.strokeStyle = unlocked ? "#9effea" : "#4b5166";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const rx = Math.cos(a) * (ex.radius * 0.62);
+      const ry = Math.sin(a) * (ex.radius * 0.62);
+      if (i === 0) ctx.moveTo(rx, ry);
+      else ctx.lineTo(rx, ry);
+    }
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawObstacles() {
+    ctx.save();
+    // Interior stone walls
+    for (const w of state.level.walls) {
+      ctx.fillStyle = "#1e2232";
+      ctx.strokeStyle = "#363d56";
+      ctx.lineWidth = 2;
+      roundedRectPath(ctx, w.x, w.y, w.w, w.h, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Top highlight
+      ctx.fillStyle = "rgba(255, 255, 255, 0.05)";
+      ctx.fillRect(w.x + 4, w.y + 4, Math.max(0, w.w - 8), 5);
+    }
+
+    // Stalagmite pillars
+    for (const p of state.level.pillars) {
+      // Drop shadow
+      ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
+      ctx.beginPath();
+      ctx.ellipse(p.x + 5, p.y + 7, p.r * 1.05, p.r * 0.92, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const grad = ctx.createRadialGradient(p.x - p.r * 0.3, p.y - p.r * 0.3, 4, p.x, p.y, p.r);
+      grad.addColorStop(0, "#3a4159");
+      grad.addColorStop(0.65, "#23283a");
+      grad.addColorStop(1, "#141724");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(180, 195, 230, 0.14)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCrystal(cry) {
+    ctx.save();
+    ctx.translate(cry.x, cry.y);
+    const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, cry.size * 2.4);
+    glow.addColorStop(0, `${cry.color}66`);
+    glow.addColorStop(1, `${cry.color}00`);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, cry.size * 2.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = cry.color;
+    ctx.beginPath();
+    ctx.moveTo(0, -cry.size);
+    ctx.lineTo(cry.size * 0.55, 0);
+    ctx.lineTo(0, cry.size * 0.7);
+    ctx.lineTo(-cry.size * 0.55, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawGem(gem) {
+    const bob = Math.sin(state.time * 3.2 + gem.bobOffset) * 3.5;
+    ctx.save();
+    ctx.translate(gem.x, gem.y + bob);
+
+    const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
+    glow.addColorStop(0, `${gem.color}99`);
+    glow.addColorStop(1, `${gem.color}00`);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 24, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Diamond facet shape
+    ctx.fillStyle = gem.color;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(0, -11);
+    ctx.lineTo(9, 0);
+    ctx.lineTo(0, 11);
+    ctx.lineTo(-9, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner specular glint
+    ctx.fillStyle = "rgba(255, 255, 255, 0.65)";
+    ctx.beginPath();
+    ctx.moveTo(0, -7);
+    ctx.lineTo(4, -1);
+    ctx.lineTo(0, 1);
+    ctx.lineTo(-4, -1);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawDragon() {
+    const d = state.dragon;
+    const breath = Math.sin(state.time * (d.state === "awake" ? 6 : 1.7));
+    const scalePulse = 1 + breath * 0.032;
+
+    ctx.save();
+    ctx.translate(d.x, d.y);
+    ctx.rotate(d.facing);
+    ctx.scale(scalePulse, scalePulse);
+
+    // Coiled tail sweeping behind
+    ctx.strokeStyle = "#6e1b18";
+    ctx.lineWidth = 14;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-d.r * 0.45, 6);
+    ctx.quadraticCurveTo(-d.r * 1.15, 28, -d.r * 0.95, -24);
+    ctx.stroke();
+
+    // Folded leathery wings
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = d.state === "awake" ? "#8b241d" : "#5c1a19";
+      ctx.strokeStyle = "#2b0c0c";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-8, side * 12);
+      ctx.quadraticCurveTo(-28, side * (d.r * 0.96), -d.r * 0.72, side * 30);
+      ctx.quadraticCurveTo(-34, side * 16, -12, side * 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Dragon scaled torso
+    const bodyGrad = ctx.createRadialGradient(6, -6, 6, 0, 0, d.r * 0.78);
+    bodyGrad.addColorStop(0, d.state === "awake" ? "#d6452c" : "#a83226");
+    bodyGrad.addColorStop(1, "#4e1413");
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.ellipse(-6, 0, d.r * 0.68, d.r * 0.52, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dorsal spine ridges
+    ctx.fillStyle = "#f0b95b";
+    for (let i = -3; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.arc(i * 11, 0, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Head & snout
+    ctx.fillStyle = d.state === "awake" ? "#df4c30" : "#b8392b";
+    ctx.strokeStyle = "#320c0c";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(d.r * 0.25, -18);
+    ctx.lineTo(d.r * 0.95, -9);
+    ctx.lineTo(d.r * 0.95, 9);
+    ctx.lineTo(d.r * 0.25, 18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Curved horns
+    ctx.strokeStyle = "#e6cfa0";
+    ctx.lineWidth = 4;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(d.r * 0.34, side * 14);
+      ctx.quadraticCurveTo(d.r * 0.08, side * 28, -4, side * 24);
+      ctx.stroke();
+    }
+
+    // Glowing nostrils
+    ctx.fillStyle = d.state === "awake" ? "#ffdf6b" : "#ff6b2e";
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(d.r * 0.86, side * 4.5, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Eyes (shut when sleeping, amber slit when stirring, blazing crimson when awake)
+    for (const side of [-1, 1]) {
+      const ey = side * 9;
+      const ex = d.r * 0.52;
+      if (d.state === "sleeping") {
+        ctx.strokeStyle = "#2b0c0c";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(ex - 4, ey);
+        ctx.lineTo(ex + 4, ey);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = d.state === "awake" ? "#ffea61" : "#ff9b2e";
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, 4.5, 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#190404";
+        ctx.fillRect(ex - 0.8, ey - 2.5, 1.6, 5);
+      }
+    }
+
+    ctx.restore();
+
+    // Floating Zzz when asleep
+    if (d.state === "sleeping") {
+      ctx.save();
+      ctx.font = "bold 16px Georgia, serif";
+      ctx.fillStyle = "rgba(155, 235, 220, 0.78)";
+      for (let i = 0; i < 3; i++) {
+        const phase = (state.time * 0.45 + i * 0.33) % 1;
+        const zx = d.x + Math.cos(d.facing) * 38 + Math.sin(phase * 4) * 6 + i * 8;
+        const zy = d.y - 26 - phase * 42;
+        ctx.globalAlpha = (1 - phase) * 0.85;
+        ctx.fillText("Z", zx, zy);
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawPlayer() {
+    const p = state.player;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Sneak cloak aura
+    if (p.sneaking) {
+      ctx.strokeStyle = "rgba(70, 224, 194, 0.5)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, p.r + 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    ctx.rotate(p.angle);
+
+    // Shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.beginPath();
+    ctx.arc(0, 3, p.r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cloak & shoulders
+    ctx.fillStyle = p.sneaking ? "#2a6e6a" : "#3a568a";
+    ctx.strokeStyle = "#dce6ff";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Explorer hood
+    ctx.fillStyle = p.sneaking ? "#1c4a47" : "#223459";
+    ctx.beginPath();
+    ctx.arc(-2, 0, p.r * 0.65, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Held lantern in front hand
+    const lx = p.r * 0.92;
+    const ly = 5;
+    ctx.fillStyle = "#ffe07d";
+    ctx.beginPath();
+    ctx.arc(lx, ly, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawFireballs() {
+    for (const fb of state.fireballs) {
+      ctx.save();
+      const grad = ctx.createRadialGradient(fb.x, fb.y, 1, fb.x, fb.y, fb.r * 2);
+      grad.addColorStop(0, "#fff4b8");
+      grad.addColorStop(0.45, "#ff7828");
+      grad.addColorStop(1, "rgba(255, 50, 20, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(fb.x, fb.y, fb.r * 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawParticles() {
+    for (const pt of state.particles) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawCaveBorder() {
+    ctx.save();
+    ctx.fillStyle = "#0b0d14";
+    ctx.strokeStyle = "#2b3044";
+    ctx.lineWidth = 3;
+
+    // Top, bottom, left, right rocky walls
+    ctx.fillRect(0, 0, WIDTH, WALL_MARGIN);
+    ctx.fillRect(0, HEIGHT - WALL_MARGIN, WIDTH, WALL_MARGIN);
+    ctx.fillRect(0, 0, WALL_MARGIN, HEIGHT);
+    ctx.fillRect(WIDTH - WALL_MARGIN, 0, WALL_MARGIN, HEIGHT);
+
+    ctx.strokeRect(WALL_MARGIN, WALL_MARGIN, WIDTH - WALL_MARGIN * 2, HEIGHT - WALL_MARGIN * 2);
+    ctx.restore();
+  }
+
+  function drawLightingOverlay() {
+    const p = state.player;
+    const d = state.dragon;
+    const flicker = Math.sin(state.time * 13) * 4 + Math.cos(state.time * 7) * 3;
+
+    ctx.save();
+    // Subtle dark vignette that leaves the cavern readable while accentuating the lantern & dragon embers
+    const vignette = ctx.createRadialGradient(p.x, p.y, 70, p.x, p.y, 440 + flicker);
+    vignette.addColorStop(0, "rgba(255, 205, 110, 0.07)");
+    vignette.addColorStop(0.45, "rgba(5, 7, 13, 0.14)");
+    vignette.addColorStop(1, "rgba(4, 5, 10, 0.56)");
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    // Warm dragon ember glow
+    const ember = ctx.createRadialGradient(d.x, d.y, 18, d.x, d.y, d.r * 2.4);
+    ember.addColorStop(0, d.state === "awake" ? "rgba(255, 80, 35, 0.25)" : "rgba(255, 110, 45, 0.12)");
+    ember.addColorStop(1, "rgba(255, 80, 35, 0)");
+    ctx.fillStyle = ember;
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, d.r * 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawDustAndBanner() {
+    ctx.save();
+    for (const dust of state.ambientDust) {
+      ctx.globalAlpha = dust.alpha;
+      ctx.fillStyle = "#f2dcb3";
+      ctx.beginPath();
+      ctx.arc(dust.x, dust.y, dust.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    if (state.bannerTimer > 0 && state.bannerText) {
+      ctx.save();
+      const alpha = Math.min(1, state.bannerTimer * 1.4);
+      ctx.globalAlpha = alpha;
+      ctx.font = "bold 17px Georgia, serif";
+      const textWidth = ctx.measureText(state.bannerText).width;
+      const boxW = textWidth + 36;
+      const boxX = (WIDTH - boxW) / 2;
+      const boxY = 50;
+
+      ctx.fillStyle = "rgba(12, 15, 25, 0.85)";
+      ctx.strokeStyle = "rgba(240, 185, 91, 0.55)";
+      ctx.lineWidth = 1.5;
+      roundedRectPath(ctx, boxX, boxY, boxW, 36, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffe29a";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(state.bannerText, WIDTH / 2, boxY + 19);
+      ctx.restore();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Animation Loop
+  // ---------------------------------------------------------------------------
+  let lastTime = performance.now();
+
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  // Initialize first level behind start modal so the cave is visible immediately
+  loadLevel(0);
+  requestAnimationFrame(loop);
+})();
