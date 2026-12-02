@@ -281,6 +281,126 @@
         { x: 70, y: 330, color: "#78a6ff", size: 14 },
       ],
     },
+    {
+      name: "Dragon's Shadow",
+      hint: "Four shadow sentinels stalk these obsidian halls. Use the bridges and sneak past the Wyrm.",
+      playerStart: { x: 86, y: 510 },
+      dragon: {
+        x: 480,
+        y: 300,
+        radius: 66,
+        listenRadius: 265,
+        stirPeriod: 5.8,
+        stirDuration: 3.1,
+        facing: Math.PI * 0.75,
+      },
+      exit: { x: 874, y: 92, radius: 28 },
+      walls: [
+        { x: 205, y: 34, w: 30, h: 195 },
+        { x: 205, y: 375, w: 30, h: 191 },
+        { x: 725, y: 34, w: 30, h: 195 },
+        { x: 725, y: 375, w: 30, h: 191 },
+        { x: 355, y: 150, w: 250, h: 28 },
+        { x: 355, y: 422, w: 250, h: 28 },
+      ],
+      pillars: [
+        { x: 295, y: 105, r: 26 },
+        { x: 295, y: 495, r: 26 },
+        { x: 665, y: 105, r: 26 },
+        { x: 665, y: 495, r: 26 },
+      ],
+      noiseTraps: [
+        { x: 120, y: 295, r: 28, kind: "bones" },
+        { x: 295, y: 300, r: 30, kind: "puddle" },
+        { x: 480, y: 92, r: 28, kind: "bones" },
+        { x: 480, y: 508, r: 28, kind: "puddle" },
+        { x: 665, y: 300, r: 30, kind: "bones" },
+        { x: 835, y: 300, r: 28, kind: "puddle" },
+      ],
+      gems: [
+        { x: 105, y: 95, value: 250, color: "#c58bff" },
+        { x: 480, y: 92, value: 300, color: "#46e0c2" },
+        { x: 480, y: 508, value: 300, color: "#78a6ff" },
+        { x: 382, y: 300, value: 350, color: "#ffd25a" },
+        { x: 578, y: 300, value: 350, color: "#ff6b8b" },
+        { x: 865, y: 505, value: 250, color: "#ff9248" },
+      ],
+      crystals: [
+        { x: 64, y: 195, color: "#c58bff", size: 16 },
+        { x: 220, y: 130, color: "#78a6ff", size: 14 },
+        { x: 480, y: 164, color: "#c58bff", size: 15 },
+        { x: 480, y: 436, color: "#46e0c2", size: 15 },
+        { x: 740, y: 470, color: "#c58bff", size: 14 },
+        { x: 896, y: 405, color: "#78a6ff", size: 16 },
+      ],
+      hazards: [
+        { ax: 135, ay: 145, bx: 135, by: 455, r: 14, speed: 1.32, phase: 0.0 },
+        { ax: 345, ay: 92, bx: 615, by: 92, r: 14, speed: 1.42, phase: 1.1 },
+        { ax: 345, ay: 508, bx: 615, by: 508, r: 14, speed: 1.42, phase: 2.7 },
+        { ax: 825, ay: 145, bx: 825, by: 455, r: 14, speed: 1.36, phase: 0.8 },
+      ],
+    },
+    {
+      name: "Inferno Chamber",
+      hint: "Final Chamber! Slip past 5 inferno sentinels and claim the Wyrm's core hoard.",
+      playerStart: { x: 84, y: 300 },
+      dragon: {
+        x: 485,
+        y: 300,
+        radius: 68,
+        listenRadius: 275,
+        stirPeriod: 5.0,
+        stirDuration: 3.2,
+        facing: Math.PI,
+      },
+      exit: { x: 876, y: 300, radius: 28 },
+      walls: [
+        { x: 185, y: 120, w: 28, h: 145 },
+        { x: 185, y: 335, w: 28, h: 145 },
+        { x: 755, y: 120, w: 28, h: 145 },
+        { x: 755, y: 335, w: 28, h: 145 },
+      ],
+      pillars: [
+        { x: 325, y: 130, r: 28 },
+        { x: 325, y: 470, r: 28 },
+        { x: 485, y: 105, r: 26 },
+        { x: 485, y: 495, r: 26 },
+        { x: 645, y: 130, r: 28 },
+        { x: 645, y: 470, r: 28 },
+      ],
+      noiseTraps: [
+        { x: 268, y: 300, r: 28, kind: "bones" },
+        { x: 345, y: 225, r: 26, kind: "bones" },
+        { x: 345, y: 375, r: 26, kind: "bones" },
+        { x: 485, y: 185, r: 26, kind: "bones" },
+        { x: 485, y: 415, r: 26, kind: "bones" },
+        { x: 625, y: 225, r: 26, kind: "bones" },
+        { x: 625, y: 375, r: 26, kind: "bones" },
+      ],
+      gems: [
+        { x: 112, y: 90, value: 300, color: "#ff9248" },
+        { x: 112, y: 510, value: 300, color: "#ffd25a" },
+        { x: 485, y: 58, value: 350, color: "#ff6b8b" },
+        { x: 485, y: 542, value: 350, color: "#c58bff" },
+        { x: 695, y: 300, value: 400, color: "#46e0c2" },
+        { x: 855, y: 92, value: 350, color: "#78a6ff" },
+      ],
+      crystals: [
+        { x: 70, y: 195, color: "#ff6b2e", size: 16 },
+        { x: 70, y: 405, color: "#ffd25a", size: 16 },
+        { x: 200, y: 200, color: "#ff9248", size: 15 },
+        { x: 770, y: 400, color: "#ff9248", size: 15 },
+        { x: 896, y: 190, color: "#ff6b2e", size: 16 },
+        { x: 896, y: 410, color: "#ffd25a", size: 16 },
+      ],
+      hazards: [
+        { ax: 135, ay: 135, bx: 135, by: 465, r: 14, speed: 1.48, phase: 0.0 },
+        { ax: 265, ay: 185, bx: 265, by: 415, r: 14, speed: 1.55, phase: 1.6 },
+        { ax: 380, ay: 185, bx: 590, by: 185, r: 14, speed: 1.6, phase: 0.7 },
+        { ax: 380, ay: 415, bx: 590, by: 415, r: 14, speed: 1.6, phase: 2.3 },
+        { ax: 825, ay: 130, bx: 825, by: 470, r: 14, speed: 1.52, phase: 1.1 },
+      ],
+    },
   ];
 
   // ---------------------------------------------------------------------------
@@ -420,6 +540,85 @@
     floorCtxL1.stroke();
   }
   buildLevel1FloorTexture();
+
+  // Themed pre-rendered floors for Level 4 (Dragon's Shadow) and Level 5 (Inferno Chamber)
+  function buildThemedFloorCanvas(theme) {
+    const off = document.createElement("canvas");
+    off.width = WIDTH;
+    off.height = HEIGHT;
+    const fctx = off.getContext("2d");
+
+    const bgGrad = fctx.createRadialGradient(WIDTH * 0.5, HEIGHT * 0.5, 80, WIDTH * 0.5, HEIGHT * 0.5, WIDTH * 0.62);
+    bgGrad.addColorStop(0, theme.centerColor);
+    bgGrad.addColorStop(0.65, theme.midColor);
+    bgGrad.addColorStop(1, theme.edgeColor);
+    fctx.fillStyle = bgGrad;
+    fctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    let seed = theme.seed;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    for (let i = 0; i < 360; i++) {
+      const x = rand() * WIDTH;
+      const y = rand() * HEIGHT;
+      const r = 10 + rand() * 36;
+      fctx.fillStyle = rand() > 0.5 ? theme.patchLight : theme.patchDark;
+      fctx.beginPath();
+      fctx.ellipse(x, y, r, r * (0.55 + rand() * 0.4), rand() * Math.PI, 0, Math.PI * 2);
+      fctx.fill();
+    }
+
+    fctx.strokeStyle = theme.crackColor;
+    fctx.lineWidth = theme.crackWidth;
+    for (let i = 0; i < 58; i++) {
+      let cx = rand() * WIDTH;
+      let cy = rand() * HEIGHT;
+      fctx.beginPath();
+      fctx.moveTo(cx, cy);
+      for (let seg = 0; seg < 4; seg++) {
+        cx += (rand() - 0.5) * 48;
+        cy += (rand() - 0.5) * 48;
+        fctx.lineTo(cx, cy);
+      }
+      fctx.stroke();
+    }
+
+    if (theme.ringColor) {
+      fctx.strokeStyle = theme.ringColor;
+      fctx.lineWidth = 2;
+      fctx.beginPath();
+      fctx.arc(WIDTH * 0.5, HEIGHT * 0.5, 136, 0, Math.PI * 2);
+      fctx.stroke();
+    }
+    return off;
+  }
+
+  const floorCanvasL4 = buildThemedFloorCanvas({
+    seed: 6197,
+    centerColor: "#171326",
+    midColor: "#100d1b",
+    edgeColor: "#08060f",
+    patchLight: "rgba(155, 120, 230, 0.025)",
+    patchDark: "rgba(0, 0, 0, 0.22)",
+    crackColor: "rgba(110, 75, 185, 0.22)",
+    crackWidth: 1.3,
+    ringColor: "rgba(175, 130, 255, 0.08)",
+  });
+
+  const floorCanvasL5 = buildThemedFloorCanvas({
+    seed: 9371,
+    centerColor: "#241211",
+    midColor: "#180b0b",
+    edgeColor: "#0c0506",
+    patchLight: "rgba(255, 115, 50, 0.03)",
+    patchDark: "rgba(0, 0, 0, 0.25)",
+    crackColor: "rgba(255, 92, 32, 0.3)",
+    crackWidth: 1.6,
+    ringColor: "rgba(255, 120, 45, 0.14)",
+  });
 
   // ---------------------------------------------------------------------------
   // Game State
@@ -891,7 +1090,7 @@
       sfx.playWin();
       endEyebrow.textContent = "LEGENDARY THIEF";
       endHeading.textContent = "Escaped the Dragon Cave!";
-      endSummary.textContent = `You plundered all three chambers and escaped with ${state.score} gold in ${finalTime} without perishing to the Wyrm.`;
+      endSummary.textContent = `You conquered all ${LEVELS.length} chambers including the Inferno Chamber and escaped with ${state.score} gold in ${finalTime}!`;
     } else {
       sfx.playDefeat();
       endEyebrow.textContent = "FATE SEALED";
@@ -1243,8 +1442,16 @@
       ctx.translate(sx, sy);
     }
 
-    // 1. Pre-rendered stone cave floor
-    ctx.drawImage(state.levelIndex === 0 ? floorCanvasL1 : floorCanvas, 0, 0);
+    // 1. Pre-rendered stone cave floor per chamber theme
+    const activeFloor =
+      state.levelIndex === 0
+        ? floorCanvasL1
+        : state.levelIndex === 3
+          ? floorCanvasL4
+          : state.levelIndex === 4
+            ? floorCanvasL5
+            : floorCanvas;
+    ctx.drawImage(activeFloor, 0, 0);
 
     if (!state.level) {
       ctx.restore();
@@ -1304,6 +1511,8 @@
     drawCaveBorder();
     if (state.levelIndex === 0) {
       drawLevel1Atmosphere();
+    } else if (state.levelIndex >= 3) {
+      drawDeepChamberAtmosphere();
     }
     drawLightingOverlay();
 
@@ -2327,6 +2536,32 @@
       ctx.beginPath();
       ctx.arc(sx, sy, 1.7, 0, Math.PI * 2);
       ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawDeepChamberAtmosphere() {
+    const isInferno = state.levelIndex === 4;
+    ctx.save();
+    // Ambient shadow wisps (Level 4) or volcanic ember haze & sparks (Level 5)
+    for (let i = 0; i < 16; i++) {
+      const phase = state.time * (isInferno ? 0.95 : 0.55) + i * 1.13;
+      const x = ((i * 193 + Math.sin(phase) * 34) % (WIDTH - 100)) + 50;
+      const y = isInferno
+        ? HEIGHT - 45 - (((state.time * 42 + i * 79) % (HEIGHT - 90)))
+        : ((i * 137 + Math.cos(phase * 0.8) * 28) % (HEIGHT - 100)) + 50;
+      ctx.globalAlpha = 0.28 + 0.32 * (0.5 + 0.5 * Math.sin(phase * 2));
+      ctx.fillStyle = isInferno ? (i % 2 === 0 ? "#ff7733" : "#ffd25a") : "#b58cff";
+      ctx.beginPath();
+      ctx.arc(x, y, isInferno ? 2.1 : 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (isInferno) {
+      const heatGlow = ctx.createRadialGradient(WIDTH * 0.5, HEIGHT * 0.5, 160, WIDTH * 0.5, HEIGHT * 0.5, WIDTH * 0.58);
+      heatGlow.addColorStop(0, "rgba(255, 80, 25, 0)");
+      heatGlow.addColorStop(1, `rgba(255, 65, 20, ${0.09 + 0.04 * Math.sin(state.time * 3)})`);
+      ctx.fillStyle = heatGlow;
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
     }
     ctx.restore();
   }
