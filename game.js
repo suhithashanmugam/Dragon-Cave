@@ -20,6 +20,8 @@
   const hudDashPill = document.getElementById("hud-dash-pill");
   const hudDashState = document.getElementById("hud-dash-state");
   const hudDashFill = document.getElementById("hud-dash-fill");
+  const hudSneakPill = document.getElementById("hud-sneak-pill");
+  const hudSneakState = document.getElementById("hud-sneak-state");
   const hudDragonState = document.getElementById("hud-dragon-state");
   const hudWakeFill = document.getElementById("hud-wake-fill");
   const hudHint = document.getElementById("hud-hint");
@@ -1147,6 +1149,7 @@
       dashTrail: [],
       dashTrailTimer: 0,
       sneaking: false,
+      sneakBlend: 0,
       moving: false,
     };
 
@@ -1713,6 +1716,11 @@
       hudDashPill.classList.toggle("ready", ready);
       hudDashState.textContent = p.dashTimer > 0 ? "DASH!" : ready ? "READY" : `${p.dashCooldown.toFixed(1)}s`;
     }
+    if (p && hudSneakPill && hudSneakState) {
+      const sneakingNow = Boolean(p.sneaking && p.dashTimer <= 0);
+      hudSneakPill.classList.toggle("active", sneakingNow);
+      hudSneakState.textContent = sneakingNow ? "ACTIVE" : "OFF";
+    }
 
     const d = state.dragon;
     if (!d) return;
@@ -1855,6 +1863,11 @@
     p.sneaking = input.keys.has("ShiftLeft") || input.keys.has("ShiftRight") || input.touchSneak;
     if (p.dashCooldown > 0) p.dashCooldown = Math.max(0, p.dashCooldown - dt);
 
+    const targetSneak = p.sneaking && p.dashTimer <= 0 ? 1 : 0;
+    const prevSneakBlend = p.sneakBlend ?? 0;
+    p.sneakBlend = prevSneakBlend + (targetSneak - prevSneakBlend) * Math.min(1, dt * 10);
+    if (Math.abs(targetSneak - p.sneakBlend) < 0.005) p.sneakBlend = targetSneak;
+
     const move = getMoveVector();
     p.moving = move.x !== 0 || move.y !== 0 || p.dashTimer > 0;
 
@@ -1869,7 +1882,7 @@
       moveDY = p.dashDirY * dashSpeed * dashStep;
       p.angle = Math.atan2(p.dashDirY, p.dashDirX);
     } else if (move.x !== 0 || move.y !== 0) {
-      const speed = p.sneaking ? 102 : 196;
+      const speed = 196 - p.sneakBlend * 106;
       moveDX = move.x * speed * dt;
       moveDY = move.y * speed * dt;
       p.angle = Math.atan2(move.y, move.x);
@@ -1934,7 +1947,7 @@
 
     if (p.moving && p.dashTimer <= 0) {
       p.stepTimer -= dt;
-      const interval = p.sneaking ? 0.42 : 0.24;
+      const interval = 0.24 + (p.sneakBlend ?? (p.sneaking ? 1 : 0)) * 0.30;
       if (p.stepTimer <= 0) {
         p.stepTimer = interval;
 
@@ -1947,8 +1960,8 @@
           sfx.playStep(false);
           emitNoiseRing(p.x, p.y, 82, "rgba(240, 210, 145, 0.36)", 6.5);
         } else {
-          // Sneaking creates only a tiny quiet whisper if right next to the dragon
-          emitNoiseRing(p.x, p.y, 32, "rgba(120, 235, 210, 0.2)", 1.0);
+          // Sneaking creates a muffled whisper ring with negligible wake impact
+          emitNoiseRing(p.x, p.y, 20, "rgba(120, 235, 210, 0.22)", 0.25);
         }
       }
     } else {
@@ -3142,13 +3155,20 @@
   function drawPlayer() {
     const p = state.player;
     const isDashing = p.dashTimer > 0;
+    const sneak = isDashing ? 0 : Math.max(0, Math.min(1, p.sneakBlend ?? (p.sneaking ? 1 : 0)));
     const dashProgress = isDashing ? 1 - p.dashTimer / DASH_DURATION : 0;
     const dashStretch = isDashing ? Math.sin(dashProgress * Math.PI) : 0;
-    const stride = p.moving ? Math.sin(state.time * (p.sneaking ? 9 : 15)) : 0;
-    const sway = p.moving ? Math.cos(state.time * (p.sneaking ? 9 : 15)) * 1.4 : Math.sin(state.time * 2.2) * 0.5;
-    const cloakMain = isDashing ? "#2e7a9e" : p.sneaking ? "#215c59" : "#2f4e82";
-    const cloakDark = isDashing ? "#174863" : p.sneaking ? "#143d3b" : "#1c2f52";
-    const cloakTrim = isDashing ? "#8cf0ff" : p.sneaking ? "#69e0cb" : "#e3b354";
+    const cadence = 15 - sneak * 7;
+    const stride = p.moving ? Math.sin(state.time * cadence) * (1 - sneak * 0.35) : 0;
+    const sway = p.moving
+      ? Math.cos(state.time * cadence) * (1.4 - sneak * 0.65)
+      : Math.sin(state.time * 2.2) * (0.5 - sneak * 0.2);
+
+    const mixRgb = (a, b, t) =>
+      `rgb(${Math.round(a[0] + (b[0] - a[0]) * t)}, ${Math.round(a[1] + (b[1] - a[1]) * t)}, ${Math.round(a[2] + (b[2] - a[2]) * t)})`;
+    const cloakMain = isDashing ? "#2e7a9e" : mixRgb([47, 78, 130], [31, 90, 86], sneak);
+    const cloakDark = isDashing ? "#174863" : mixRgb([28, 47, 82], [18, 56, 54], sneak);
+    const cloakTrim = isDashing ? "#8cf0ff" : mixRgb([227, 179, 84], [105, 224, 203], sneak);
 
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -3170,20 +3190,27 @@
       ctx.restore();
     }
 
-    // Sneak cloak aura
-    if (p.sneaking && !isDashing) {
-      ctx.strokeStyle = "rgba(70, 224, 194, 0.52)";
-      ctx.lineWidth = 2;
+    // Smooth stealth aura ring around the crouching player
+    if (sneak > 0.02 && !isDashing) {
+      ctx.save();
+      ctx.rotate(state.time * 0.9);
+      ctx.strokeStyle = `rgba(70, 224, 194, ${(0.58 * sneak).toFixed(3)})`;
+      ctx.lineWidth = 1.8;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
-      ctx.arc(0, 0, p.r + 6, 0, Math.PI * 2);
+      ctx.arc(0, 0, p.r + 8 - sneak * 2.5, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
+      ctx.restore();
     }
 
     ctx.rotate(p.angle);
     if (isDashing) {
       ctx.scale(1 + dashStretch * 0.24, 1 - dashStretch * 0.14);
+    } else if (sneak > 0.005) {
+      // Hunker low and tuck shoulders/frame smoothly into crouch
+      ctx.translate(sneak * 1.4, 0);
+      ctx.scale(1 - sneak * 0.12, 1 - sneak * 0.17);
     }
 
     // Dash wind trail & glowing burst aura
@@ -3208,18 +3235,18 @@
     }
 
     // Ground shadow
-    ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
+    ctx.fillStyle = `rgba(0, 0, 0, ${(0.48 + sneak * 0.12).toFixed(2)})`;
     ctx.beginPath();
-    ctx.ellipse(-1, 2.5, p.r * 1.05, p.r * 0.92, 0, 0, Math.PI * 2);
+    ctx.ellipse(-1 + sneak * 0.8, 2.5 - sneak * 0.8, p.r * (1.05 - sneak * 0.08), p.r * (0.92 - sneak * 0.1), 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Stepping leather boots
+    // Stepping leather boots (closer tiptoe steps when crouching)
     ctx.fillStyle = "#3b2516";
     ctx.strokeStyle = "#1c1008";
     ctx.lineWidth = 1;
     for (const [side, offset] of [[-1, stride * 4], [1, -stride * 4]]) {
       ctx.beginPath();
-      ctx.ellipse(3 + offset, side * 5.5, 4.5, 2.7, 0, 0, Math.PI * 2);
+      ctx.ellipse(3 - sneak * 1.1 + offset, side * (5.5 - sneak * 1.1), 4.5 - sneak * 0.5, 2.7, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
@@ -3233,7 +3260,7 @@
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.moveTo(4, -p.r + 2);
-    ctx.quadraticCurveTo(-p.r * 1.15, -p.r * 0.75 + sway * 0.5, -p.r - 6, sway);
+    ctx.quadraticCurveTo(-p.r * 1.15, -p.r * 0.75 + sway * 0.5, -p.r - 6 + sneak * 2, sway);
     ctx.quadraticCurveTo(-p.r * 1.15, p.r * 0.75 + sway * 0.5, 4, p.r - 2);
     ctx.quadraticCurveTo(p.r * 0.6, 0, 4, -p.r + 2);
     ctx.closePath();
@@ -3244,19 +3271,19 @@
     ctx.fillStyle = "#694124";
     ctx.strokeStyle = "#2e1a0d";
     ctx.lineWidth = 1.2;
-    roundedRectPath(ctx, -11, -6.5, 7, 13, 2.5);
+    roundedRectPath(ctx, -11 + sneak * 1.2, -6.5, 7, 13, 2.5);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = "#9c7b4f";
-    ctx.fillRect(-10.5, -5.5, 2.2, 11);
+    ctx.fillRect(-10.5 + sneak * 1.2, -5.5, 2.2, 11);
 
-    // Shoulder pauldrons & tunic chest
+    // Shoulder pauldrons & tunic chest (pulled tight while crouched)
     ctx.fillStyle = "#4d3524";
     ctx.strokeStyle = "#d9c29c";
     ctx.lineWidth = 1.1;
     for (const side of [-1, 1]) {
       ctx.beginPath();
-      ctx.ellipse(1, side * 8.5, 5.2, 3.6, side * 0.25, 0, Math.PI * 2);
+      ctx.ellipse(1 + sneak * 0.9, side * (8.5 - sneak * 1.4), 5.2, 3.6, side * 0.25, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
@@ -3265,29 +3292,30 @@
     ctx.strokeStyle = "#8a9ab8";
     ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.moveTo(4, -9);
-    ctx.lineTo(13, -10.5);
+    ctx.moveTo(4, -9 + sneak * 1.4);
+    ctx.lineTo(13 - sneak * 2.2, -10.5 + sneak * 2.4);
     ctx.stroke();
     ctx.fillStyle = "#d8b25c";
-    ctx.fillRect(4, -10.5, 2.2, 3);
+    ctx.fillRect(4, -10.5 + sneak * 1.4, 2.2, 3);
 
-    // Right arm & brass lantern
+    // Right arm & brass lantern (shielded closer to body when sneaking)
+    const lx = p.r * (0.96 - sneak * 0.2);
+    const ly = 9.5 - sneak * 2.2;
     ctx.strokeStyle = "#5c3b23";
     ctx.lineWidth = 3;
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(3, 8.5);
-    ctx.lineTo(11, 9.5);
+    ctx.moveTo(3, 8.5 - sneak * 1.3);
+    ctx.lineTo(lx - 2, ly);
     ctx.stroke();
 
-    const lx = p.r * 0.96;
-    const ly = 9.5;
-    const lanternGlow = ctx.createRadialGradient(lx, ly, 1, lx, ly, 13);
-    lanternGlow.addColorStop(0, "rgba(255, 232, 135, 0.85)");
+    const lanternRadius = 13 - sneak * 4;
+    const lanternGlow = ctx.createRadialGradient(lx, ly, 1, lx, ly, lanternRadius);
+    lanternGlow.addColorStop(0, `rgba(255, 232, 135, ${(0.85 - sneak * 0.35).toFixed(2)})`);
     lanternGlow.addColorStop(1, "rgba(255, 175, 65, 0)");
     ctx.fillStyle = lanternGlow;
     ctx.beginPath();
-    ctx.arc(lx, ly, 13, 0, Math.PI * 2);
+    ctx.arc(lx, ly, lanternRadius, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = "#c98b32";
@@ -3302,10 +3330,10 @@
     ctx.arc(lx + 0.5, ly, 2.3, 0, Math.PI * 2);
     ctx.fill();
 
-    // Pointed adventurer hood & shadowed visage
+    // Pointed adventurer hood & shadowed visage (hood pulled lower forward when crouching)
     ctx.fillStyle = "#f2cfb1";
     ctx.beginPath();
-    ctx.arc(4.5, 0, 5.2, -Math.PI * 0.45, Math.PI * 0.45);
+    ctx.arc(4.5 - sneak * 0.9, 0, 5.2, -Math.PI * 0.45, Math.PI * 0.45);
     ctx.fill();
 
     const hoodGrad = ctx.createRadialGradient(2, -2, 1, 0, 0, 10);
@@ -3315,12 +3343,12 @@
     ctx.strokeStyle = cloakTrim;
     ctx.lineWidth = 1.3;
     ctx.beginPath();
-    ctx.moveTo(7.5, -5.8);
-    ctx.quadraticCurveTo(2, -8.5, -9, -1);
+    ctx.moveTo(7.5 + sneak * 1.6, -5.8);
+    ctx.quadraticCurveTo(2 + sneak * 0.8, -8.5, -9, -1);
     ctx.lineTo(-12.5, 0);
     ctx.lineTo(-9, 1);
-    ctx.quadraticCurveTo(2, 8.5, 7.5, 5.8);
-    ctx.quadraticCurveTo(3.8, 0, 7.5, -5.8);
+    ctx.quadraticCurveTo(2 + sneak * 0.8, 8.5, 7.5 + sneak * 1.6, 5.8);
+    ctx.quadraticCurveTo(3.8 + sneak * 1.5, 0, 7.5 + sneak * 1.6, -5.8);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -3329,7 +3357,7 @@
     ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(2, -2.5);
+    ctx.moveTo(2 + sneak * 1.1, -2.5);
     ctx.lineTo(-8, 0);
     ctx.stroke();
 

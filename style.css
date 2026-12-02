@@ -164,6 +164,28 @@ body {
   transition: width 60ms linear;
 }
 
+.sneak-pill {
+  gap: 7px;
+  transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+}
+
+.sneak-state {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.sneak-pill.active {
+  border-color: rgba(70, 224, 194, 0.58);
+  background: rgba(70, 224, 194, 0.14);
+  box-shadow: 0 0 12px rgba(70, 224, 194, 0.18);
+}
+
+.sneak-pill.active .sneak-state {
+  color: #69f0d4;
+}
+
 .hud-score-card {
   display: flex;
   align-items: center;
