@@ -66,6 +66,14 @@
   class SoundEngine {
     constructor() {
       this.ctx = null;
+      this.masterGain = null;
+      this.outputNode = null;
+      this.ambienceGain = null;
+      this.ambienceNodes = null;
+      this.ambienceActive = false;
+      this.ambienceLevel = 0;
+      this.dripTimer = 2.4;
+      this.lastPlayed = new Map();
       this.muted = false;
     }
 
@@ -75,6 +83,22 @@
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return null;
         this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.setValueAtTime(1, this.ctx.currentTime);
+
+        if (typeof this.ctx.createDynamicsCompressor === "function") {
+          const comp = this.ctx.createDynamicsCompressor();
+          comp.threshold.setValueAtTime(-16, this.ctx.currentTime);
+          comp.knee.setValueAtTime(18, this.ctx.currentTime);
+          comp.ratio.setValueAtTime(6, this.ctx.currentTime);
+          comp.attack.setValueAtTime(0.005, this.ctx.currentTime);
+          comp.release.setValueAtTime(0.15, this.ctx.currentTime);
+          this.masterGain.connect(comp);
+          comp.connect(this.ctx.destination);
+        } else {
+          this.masterGain.connect(this.ctx.destination);
+        }
+        this.outputNode = this.masterGain;
       }
       if (this.ctx.state === "suspended") {
         this.ctx.resume().catch(() => { });
@@ -82,8 +106,121 @@
       return this.ctx;
     }
 
+    canPlay(channel, minGapSec = 0.08) {
+      if (this.muted) return false;
+      const nowSec = performance.now() / 1000;
+      const prev = this.lastPlayed.get(channel) ?? -Infinity;
+      if (nowSec - prev < minGapSec) return false;
+      this.lastPlayed.set(channel, nowSec);
+      return true;
+    }
+
+    startAmbienceNodes() {
+      const ac = this.ensureContext();
+      if (!ac || this.ambienceNodes) return;
+
+      const filter = ac.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(210, ac.currentTime);
+
+      const ambGain = ac.createGain();
+      ambGain.gain.setValueAtTime(0.0001, ac.currentTime);
+
+      const baseFreq = Math.max(42, 58 - this.ambienceLevel * 3.5);
+      const oscA = ac.createOscillator();
+      oscA.type = "sine";
+      oscA.frequency.setValueAtTime(baseFreq, ac.currentTime);
+
+      const oscB = ac.createOscillator();
+      oscB.type = "triangle";
+      oscB.frequency.setValueAtTime(baseFreq * 1.498, ac.currentTime);
+
+      const oscBGain = ac.createGain();
+      oscBGain.gain.setValueAtTime(0.35, ac.currentTime);
+
+      const lfo = ac.createOscillator();
+      lfo.type = "sine";
+      lfo.frequency.setValueAtTime(0.14, ac.currentTime);
+      const lfoGain = ac.createGain();
+      lfoGain.gain.setValueAtTime(45, ac.currentTime);
+
+      lfo.connect(lfoGain);
+      lfoGain.connect(filter.frequency);
+
+      oscA.connect(filter);
+      oscB.connect(oscBGain);
+      oscBGain.connect(filter);
+      filter.connect(ambGain);
+      ambGain.connect(this.outputNode || ac.destination);
+
+      oscA.start();
+      oscB.start();
+      lfo.start();
+
+      this.ambienceGain = ambGain;
+      this.ambienceNodes = { oscA, oscB, lfo, filter };
+    }
+
+    setAmbienceActive(active, levelIndex = this.ambienceLevel) {
+      this.ambienceActive = active;
+      this.ambienceLevel = levelIndex;
+      if (this.muted || !active) {
+        if (this.ctx && this.ambienceGain) {
+          const now = this.ctx.currentTime;
+          this.ambienceGain.gain.cancelScheduledValues(now);
+          this.ambienceGain.gain.setTargetAtTime(0.0001, now, 0.18);
+        }
+        return;
+      }
+
+      const ac = this.ensureContext();
+      if (!ac) return;
+      this.startAmbienceNodes();
+      if (this.ambienceNodes && this.ambienceGain) {
+        const now = ac.currentTime;
+        const baseFreq = Math.max(42, 58 - levelIndex * 3.5);
+        this.ambienceNodes.oscA.frequency.setTargetAtTime(baseFreq, now, 0.35);
+        this.ambienceNodes.oscB.frequency.setTargetAtTime(baseFreq * 1.498, now, 0.35);
+        this.ambienceGain.gain.cancelScheduledValues(now);
+        this.ambienceGain.gain.setTargetAtTime(0.042, now, 0.45);
+      }
+    }
+
+    duckAmbience(durationSec = 0.8) {
+      if (!this.ctx || !this.ambienceGain || !this.ambienceActive || this.muted) return;
+      const now = this.ctx.currentTime;
+      this.ambienceGain.gain.cancelScheduledValues(now);
+      this.ambienceGain.gain.setTargetAtTime(0.01, now, 0.05);
+      this.ambienceGain.gain.setTargetAtTime(0.042, now + durationSec, 0.35);
+    }
+
+    tickAmbience(dt) {
+      if (!this.ambienceActive || this.muted) return;
+      this.dripTimer -= dt;
+      if (this.dripTimer <= 0) {
+        this.dripTimer = 3.2 + Math.random() * 3.4;
+        if (this.canPlay("drip", 2.5)) {
+          const pitch = 740 + Math.random() * 440;
+          this.playTone(pitch, 0.11, "sine", 0.022, pitch * 1.38);
+        }
+      }
+    }
+
     toggleMute() {
       this.muted = !this.muted;
+      if (this.ctx && this.masterGain) {
+        const now = this.ctx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0.0001 : 1, now, 0.04);
+      }
+      if (this.muted) {
+        this.setAmbienceActive(false, this.ambienceLevel);
+      } else {
+        this.ensureContext();
+        if (state.mode === "playing") {
+          this.setAmbienceActive(true, state.levelIndex);
+        }
+      }
       return this.muted;
     }
 
@@ -102,54 +239,94 @@
       gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
       osc.connect(gain);
-      gain.connect(ac.destination);
+      gain.connect(this.outputNode || ac.destination);
       osc.start(now);
       osc.stop(now + duration + 0.02);
     }
 
     playStep(loud = false) {
-      this.playTone(loud ? 170 : 105, loud ? 0.09 : 0.05, "triangle", loud ? 0.09 : 0.03, 55);
+      if (!this.canPlay("step", 0.18)) return;
+      this.playTone(loud ? 170 : 105, loud ? 0.09 : 0.05, "triangle", loud ? 0.08 : 0.028, 55);
+    }
+
+    playTrap(kind) {
+      if (!this.canPlay("trap", 0.22)) return;
+      if (kind === "puddle") {
+        this.playTone(320, 0.12, "sine", 0.075, 590, 0);
+        this.playTone(480, 0.1, "sine", 0.045, 290, 0.05);
+      } else {
+        this.playTone(230, 0.07, "square", 0.06, 90, 0);
+        this.playTone(155, 0.08, "triangle", 0.065, 65, 0.03);
+      }
     }
 
     playDash() {
-      this.playTone(260, 0.16, "sine", 0.08, 95);
+      if (!this.canPlay("dash", 0.25)) return;
+      this.playTone(280, 0.16, "sine", 0.08, 95);
+      this.playTone(410, 0.11, "triangle", 0.035, 160, 0.02);
     }
 
     playGem() {
-      this.playTone(587.33, 0.14, "sine", 0.11, null, 0);
-      this.playTone(880.0, 0.18, "triangle", 0.1, null, 0.06);
-      this.playTone(1174.66, 0.24, "sine", 0.09, null, 0.12);
+      if (!this.canPlay("gem", 0.1)) return;
+      this.playTone(587.33, 0.14, "sine", 0.1, null, 0);
+      this.playTone(880.0, 0.18, "triangle", 0.09, null, 0.055);
+      this.playTone(1174.66, 0.24, "sine", 0.085, null, 0.11);
+      this.playTone(1760.0, 0.22, "sine", 0.045, null, 0.16);
     }
 
     playUnlock() {
-      this.playTone(392.0, 0.22, "triangle", 0.11, null, 0);
-      this.playTone(523.25, 0.24, "triangle", 0.11, null, 0.1);
-      this.playTone(783.99, 0.36, "sine", 0.12, null, 0.2);
+      if (!this.canPlay("unlock", 0.4)) return;
+      this.duckAmbience(0.6);
+      this.playTone(392.0, 0.22, "triangle", 0.1, null, 0);
+      this.playTone(523.25, 0.24, "triangle", 0.1, null, 0.09);
+      this.playTone(783.99, 0.38, "sine", 0.11, null, 0.18);
+    }
+
+    playStir() {
+      if (!this.canPlay("stir", 1.2)) return;
+      this.playTone(88, 0.42, "sawtooth", 0.055, 64, 0);
+      this.playTone(124, 0.3, "triangle", 0.04, 82, 0.06);
     }
 
     playSnore() {
-      this.playTone(74, 0.55, "sawtooth", 0.04, 52);
+      if (!this.canPlay("snore", 2.2)) return;
+      this.playTone(74, 0.55, "sawtooth", 0.038, 52);
     }
 
     playRoar() {
-      this.playTone(135, 0.65, "sawtooth", 0.18, 46, 0);
-      this.playTone(95, 0.72, "square", 0.11, 38, 0.05);
+      if (!this.canPlay("roar", 0.8)) return;
+      this.duckAmbience(1.1);
+      this.playTone(145, 0.68, "sawtooth", 0.15, 44, 0);
+      this.playTone(96, 0.74, "square", 0.09, 36, 0.05);
+      this.playTone(210, 0.35, "sawtooth", 0.06, 72, 0.08);
     }
 
     playFire() {
-      this.playTone(220, 0.25, "sawtooth", 0.09, 75);
+      if (!this.canPlay("fire", 0.35)) return;
+      this.playTone(230, 0.24, "sawtooth", 0.08, 72);
+    }
+
+    playPause(isPaused) {
+      if (!this.canPlay("ui", 0.12)) return;
+      this.playTone(isPaused ? 440 : 340, 0.09, "sine", 0.055, isPaused ? 310 : 510);
     }
 
     playWin() {
+      if (!this.canPlay("end", 0.6)) return;
+      this.duckAmbience(1.4);
       const notes = [523.25, 659.25, 783.99, 1046.5];
       notes.forEach((n, idx) => {
-        this.playTone(n, 0.28, "triangle", 0.11, null, idx * 0.09);
+        this.playTone(n, 0.34, "triangle", 0.1, null, idx * 0.095);
+        this.playTone(n * 0.5, 0.34, "sine", 0.045, null, idx * 0.095);
       });
     }
 
     playDefeat() {
-      this.playTone(210, 0.25, "sawtooth", 0.12, 130, 0);
-      this.playTone(140, 0.42, "sawtooth", 0.12, 58, 0.18);
+      if (!this.canPlay("end", 0.6)) return;
+      this.duckAmbience(1.2);
+      this.playTone(210, 0.28, "sawtooth", 0.11, 125, 0);
+      this.playTone(145, 0.46, "sawtooth", 0.11, 54, 0.18);
+      this.playTone(92, 0.52, "triangle", 0.07, 42, 0.22);
     }
   }
 
@@ -909,6 +1086,7 @@
     state.elapsedTime = 0;
     loadLevel(0);
     state.mode = "playing";
+    sfx.setAmbienceActive(true, 0);
     btnPause.textContent = "Pause";
     showOverlay(null);
   }
@@ -924,6 +1102,8 @@
     if (state.mode === "playing") {
       state.mode = "paused";
       clearActiveInputs();
+      sfx.playPause(true);
+      sfx.setAmbienceActive(false);
       btnPause.textContent = "Resume";
       if (pauseChamber && state.level) pauseChamber.textContent = `Chamber: ${state.level.name}`;
       if (pauseDepth) pauseDepth.textContent = `${state.levelIndex + 1} / ${LEVELS.length}`;
@@ -932,6 +1112,8 @@
       showOverlay(overlayPause);
     } else if (state.mode === "paused") {
       state.mode = "playing";
+      sfx.playPause(false);
+      sfx.setAmbienceActive(true, state.levelIndex);
       btnPause.textContent = "Pause";
       showOverlay(null);
     }
@@ -942,6 +1124,7 @@
     state.confirmReturnMode = state.mode;
     state.mode = "confirmRestart";
     clearActiveInputs();
+    sfx.setAmbienceActive(false);
     if (confirmRestartText && state.level) {
       confirmRestartText.textContent = `Restart Depth ${state.levelIndex + 1} (${state.level.name})? Your position, chamber timer, relics, and obstacles will reset.`;
     }
@@ -951,6 +1134,7 @@
   function cancelRestartConfirm() {
     if (state.mode !== "confirmRestart") return;
     state.mode = state.confirmReturnMode === "paused" ? "paused" : "playing";
+    if (state.mode === "playing") sfx.setAmbienceActive(true, state.levelIndex);
     btnPause.textContent = state.mode === "paused" ? "Resume" : "Pause";
     showOverlay(state.mode === "paused" ? overlayPause : null);
   }
@@ -962,6 +1146,7 @@
     state.elapsedTime = state.levelStartTime;
     loadLevel(state.levelIndex);
     state.mode = "playing";
+    sfx.setAmbienceActive(true, state.levelIndex);
     btnPause.textContent = "Pause";
     showOverlay(null);
   }
@@ -969,6 +1154,7 @@
   function returnToMainMenu() {
     clearActiveInputs();
     state.mode = "start";
+    sfx.setAmbienceActive(false);
     resetScoreTrackers(0, 0);
     state.levelStartScore = 0;
     state.levelStartRelics = 0;
@@ -1048,6 +1234,10 @@
   function toggleMuteUI() {
     const muted = sfx.toggleMute();
     btnMute.textContent = muted ? "Sound: OFF" : "Sound: ON";
+    btnMute.classList.toggle("muted", muted);
+    if (typeof btnMute.setAttribute === "function") {
+      btnMute.setAttribute("aria-pressed", String(muted));
+    }
   }
 
   function advanceLevel() {
@@ -1057,6 +1247,7 @@
       state.levelStartTime = state.elapsedTime;
       loadLevel(state.levelIndex + 1);
       state.mode = "playing";
+      sfx.setAmbienceActive(true, state.levelIndex);
       btnPause.textContent = "Pause";
       showOverlay(null);
     }
@@ -1401,6 +1592,7 @@
     // Victory is only allowed after completing the final level (Level 5)
     const isFinalVictory = Boolean(won && state.levelIndex === LEVELS.length - 1);
     state.mode = isFinalVictory ? "victory" : "gameover";
+    sfx.setAmbienceActive(false);
     state.displayScore = state.score;
     const finalTime = formatTime(state.elapsedTime);
     const levelName = state.level ? state.level.name : `Depth ${state.levelIndex + 1}`;
@@ -1472,6 +1664,7 @@
     if (state.mode !== "playing") return;
 
     state.elapsedTime += dt;
+    sfx.tickAmbience(dt);
 
     if (state.bannerTimer > 0) state.bannerTimer = Math.max(0, state.bannerTimer - dt);
     if (state.cameraShake > 0) state.cameraShake = Math.max(0, state.cameraShake - dt * 18);
@@ -1544,7 +1737,7 @@
         p.stepTimer = interval;
 
         if (onTrap && !p.sneaking) {
-          sfx.playStep(true);
+          sfx.playTrap(onTrap.kind);
           const trapColor = onTrap.kind === "bones" ? "rgba(255, 130, 80, 0.8)" : "rgba(95, 200, 255, 0.75)";
           emitNoiseRing(p.x, p.y, 165, trapColor, 18);
           spawnParticles(p.x, p.y, onTrap.kind === "bones" ? "#e8dec8" : "#70d4ff", 5, 45);
@@ -1605,6 +1798,7 @@
         if (d.stirTimer <= 0) {
           d.state = "stirring";
           d.stirTimer = d.stirDuration;
+          sfx.playStir();
           showBanner("The Wyrm stirs in its sleep... stay quiet!", 1.8);
         } else {
           d.snoreTimer -= dt;
@@ -1786,6 +1980,7 @@
 
         if (state.levelIndex + 1 < LEVELS.length) {
           sfx.playUnlock();
+          sfx.setAmbienceActive(false);
           state.mode = "levelComplete";
           renderBonusHighlight(levelBonusBox, stealthBonus, d.state, true);
           levelSummary.textContent = `Chamber ${state.levelIndex + 1} cleared! Total Gold: ${state.score} (${state.totalRelicsCollected} relics) | Time: ${formatTime(state.elapsedTime)}.`;
