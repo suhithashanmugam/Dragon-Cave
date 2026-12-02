@@ -34,6 +34,10 @@
   const pauseTime = document.getElementById("pause-time");
   const endEyebrow = document.getElementById("end-eyebrow");
   const endHeading = document.getElementById("end-heading");
+  const endChamber = document.getElementById("end-chamber");
+  const endLevel = document.getElementById("end-level");
+  const endScore = document.getElementById("end-score");
+  const endTime = document.getElementById("end-time");
   const endBonusBox = document.getElementById("end-bonus-box");
   const endSummary = document.getElementById("end-summary");
 
@@ -48,6 +52,7 @@
   const btnConfirmCancel = document.getElementById("btn-confirm-cancel");
   const btnNextLevel = document.getElementById("btn-next-level");
   const btnPlayAgain = document.getElementById("btn-play-again");
+  const btnEndMainMenu = document.getElementById("btn-end-main-menu");
 
   const touchSneakBtn = document.getElementById("touch-sneak");
   const touchDashBtn = document.getElementById("touch-dash");
@@ -1025,7 +1030,8 @@
       if (state.mode === "start") startGame();
       else if (state.mode === "confirmRestart") restartCurrentLevel();
       else if (state.mode === "levelComplete") advanceLevel();
-      else if (state.mode === "gameover" || state.mode === "victory") startGame();
+      else if (state.mode === "gameover") restartCurrentLevel();
+      else if (state.mode === "victory") startGame();
     }
   });
 
@@ -1062,7 +1068,11 @@
   btnConfirmRestart.addEventListener("click", restartCurrentLevel);
   btnConfirmCancel.addEventListener("click", cancelRestartConfirm);
   btnNextLevel.addEventListener("click", advanceLevel);
-  btnPlayAgain.addEventListener("click", startGame);
+  btnPlayAgain.addEventListener("click", () => {
+    if (state.mode === "gameover") restartCurrentLevel();
+    else startGame();
+  });
+  btnEndMainMenu.addEventListener("click", returnToMainMenu);
 
   // Touch / Mouse Controls
   document.querySelectorAll(".touch-btn").forEach((btn) => {
@@ -1355,24 +1365,36 @@
     state.mode = won ? "victory" : "gameover";
     state.displayScore = state.score;
     const finalTime = formatTime(state.elapsedTime);
+    const levelName = state.level ? state.level.name : `Depth ${state.levelIndex + 1}`;
     updateHud();
+
+    overlayEnd.classList.toggle("is-gameover", !won);
+    overlayEnd.classList.toggle("is-victory", won);
+    if (endLevel) endLevel.textContent = `${state.levelIndex + 1} / ${LEVELS.length}`;
+    if (endScore) endScore.textContent = `${state.score}`;
+    if (endTime) endTime.textContent = finalTime;
+
     if (won) {
       sfx.playWin();
       endEyebrow.textContent = "LEGENDARY THIEF";
       endHeading.textContent = "Escaped the Dragon Cave!";
+      if (endChamber) endChamber.textContent = `All ${LEVELS.length} Chambers Conquered`;
+      btnPlayAgain.textContent = "Play Again";
       renderBonusHighlight(
         endBonusBox,
         state.lastStealthBonus,
         state.dragon ? state.dragon.state : "sleeping",
         true
       );
-      endSummary.textContent = `You conquered all ${LEVELS.length} chambers with ${state.totalRelicsCollected} relics, earning ${state.score} gold in ${finalTime}!`;
+      endSummary.textContent = `You escaped with ${state.totalRelicsCollected} relics and ${state.score} gold!`;
     } else {
       sfx.playDefeat();
       endEyebrow.textContent = "FATE SEALED";
-      endHeading.textContent = "Consumed by Dragonfire";
+      endHeading.textContent = "Game Over";
+      if (endChamber) endChamber.textContent = `Lost on Level ${state.levelIndex + 1}: ${levelName}`;
+      btnPlayAgain.textContent = "Try Again";
       renderBonusHighlight(endBonusBox, 0, "awake", false);
-      endSummary.textContent = `${reasonText} Final Gold: ${state.score} (${state.totalRelicsCollected} relics) | Time: ${finalTime}.`;
+      endSummary.textContent = `${reasonText} Relics collected: ${state.totalRelicsCollected}.`;
     }
     showOverlay(overlayEnd);
   }
