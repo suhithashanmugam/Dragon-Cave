@@ -57,9 +57,18 @@
           </div>
         </div>
 
-        <button id="btn-mute" class="icon-btn sound-btn" type="button" title="Toggle Sound (M)" aria-label="Toggle Sound" aria-pressed="false">
-          Sound: ON
-        </button>
+        <div class="audio-controls" aria-label="Audio Controls">
+          <button id="btn-music" class="icon-btn music-btn" type="button" title="Toggle Music" aria-label="Toggle Music" aria-pressed="false">
+            Music: ON
+          </button>
+          <button id="btn-mute" class="icon-btn sound-btn" type="button" title="Toggle Sound (M)" aria-label="Toggle Sound" aria-pressed="false">
+            Sound: ON
+          </button>
+          <label class="volume-control" for="volume-slider" title="Master Volume">
+            <span class="vol-label">VOL</span>
+            <input id="volume-slider" type="range" min="0" max="100" value="75" aria-label="Volume">
+          </label>
+        </div>
         <button id="btn-pause" class="icon-btn" type="button" title="Pause Game (P)" aria-label="Pause Game">
           Pause
         </button>

@@ -47,7 +47,9 @@
   const btnStart = document.getElementById("btn-start");
   const btnPause = document.getElementById("btn-pause");
   const btnRestartHud = document.getElementById("btn-restart-hud");
+  const btnMusic = document.getElementById("btn-music");
   const btnMute = document.getElementById("btn-mute");
+  const volumeSlider = document.getElementById("volume-slider");
   const btnResume = document.getElementById("btn-resume");
   const btnRestartPause = document.getElementById("btn-restart-pause");
   const btnMainMenu = document.getElementById("btn-main-menu");
@@ -61,19 +63,69 @@
   const touchDashBtn = document.getElementById("touch-dash");
 
   // ---------------------------------------------------------------------------
-  // Procedural Web Audio Synthesizer (no external audio assets required)
+  // Procedural Web Audio Synthesizer & 5-Level Music Sequencer
   // ---------------------------------------------------------------------------
+  const MUSIC_THEMES = [
+    {
+      // Level 1: The Whispering Hollow (mysterious Dorian harp motif)
+      stepDur: 0.46,
+      wave: "triangle",
+      bassWave: "sine",
+      melody: [293.66, 349.23, 440.0, 523.25, 440.0, 392.0, 349.23, 329.63],
+      bass: [146.83, 0, 130.81, 0, 116.54, 0, 130.81, 0],
+    },
+    {
+      // Level 2: The Crystal Abyss (shimmering crystalline minor chimes)
+      stepDur: 0.42,
+      wave: "sine",
+      bassWave: "triangle",
+      melody: [329.63, 392.0, 493.88, 587.33, 659.25, 587.33, 493.88, 440.0],
+      bass: [164.81, 0, 146.83, 0, 130.81, 0, 123.47, 0],
+    },
+    {
+      // Level 3: The Hoard Sanctum (gilded Phrygian treasure vault)
+      stepDur: 0.39,
+      wave: "triangle",
+      bassWave: "triangle",
+      melody: [220.0, 233.08, 293.66, 349.23, 329.63, 293.66, 277.18, 220.0],
+      bass: [110.0, 0, 146.83, 0, 130.81, 0, 110.0, 0],
+    },
+    {
+      // Level 4: Dragon's Shadow (tense creeping stealth ostinato)
+      stepDur: 0.35,
+      wave: "triangle",
+      bassWave: "sawtooth",
+      melody: [261.63, 277.18, 392.0, 349.23, 311.13, 293.66, 196.0, 261.63],
+      bass: [130.81, 0, 98.0, 0, 116.54, 0, 98.0, 0],
+    },
+    {
+      // Level 5: Inferno Chamber (urgent dramatic volcanic sanctum)
+      stepDur: 0.3,
+      wave: "sawtooth",
+      bassWave: "triangle",
+      melody: [293.66, 440.0, 466.16, 554.37, 587.33, 466.16, 440.0, 349.23],
+      bass: [146.83, 146.83, 116.54, 0, 138.59, 0, 110.0, 110.0],
+    },
+  ];
+
   class SoundEngine {
     constructor() {
       this.ctx = null;
       this.masterGain = null;
+      this.musicGain = null;
       this.outputNode = null;
       this.ambienceGain = null;
       this.ambienceNodes = null;
       this.ambienceActive = false;
       this.ambienceLevel = 0;
+      this.musicEnabled = true;
+      this.musicActive = false;
+      this.musicLevel = 0;
+      this.musicStep = 0;
+      this.musicTimer = 0;
       this.dripTimer = 2.4;
       this.lastPlayed = new Map();
+      this.volume = 0.75;
       this.muted = false;
     }
 
@@ -84,7 +136,10 @@
         if (!AudioCtx) return null;
         this.ctx = new AudioCtx();
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.setValueAtTime(1, this.ctx.currentTime);
+        this.masterGain.gain.setValueAtTime(this.volume, this.ctx.currentTime);
+
+        this.musicGain = this.ctx.createGain();
+        this.musicGain.gain.setValueAtTime(0.0001, this.ctx.currentTime);
 
         if (typeof this.ctx.createDynamicsCompressor === "function") {
           const comp = this.ctx.createDynamicsCompressor();
@@ -98,6 +153,7 @@
         } else {
           this.masterGain.connect(this.ctx.destination);
         }
+        this.musicGain.connect(this.masterGain);
         this.outputNode = this.masterGain;
       }
       if (this.ctx.state === "suspended") {
@@ -187,11 +243,68 @@
     }
 
     duckAmbience(durationSec = 0.8) {
-      if (!this.ctx || !this.ambienceGain || !this.ambienceActive || this.muted) return;
+      if (!this.ctx || this.muted) return;
       const now = this.ctx.currentTime;
-      this.ambienceGain.gain.cancelScheduledValues(now);
-      this.ambienceGain.gain.setTargetAtTime(0.01, now, 0.05);
-      this.ambienceGain.gain.setTargetAtTime(0.042, now + durationSec, 0.35);
+      if (this.ambienceGain && this.ambienceActive) {
+        this.ambienceGain.gain.cancelScheduledValues(now);
+        this.ambienceGain.gain.setTargetAtTime(0.01, now, 0.05);
+        this.ambienceGain.gain.setTargetAtTime(0.042, now + durationSec, 0.35);
+      }
+      if (this.musicGain && this.musicActive && this.musicEnabled) {
+        this.musicGain.gain.cancelScheduledValues(now);
+        this.musicGain.gain.setTargetAtTime(0.14, now, 0.05);
+        this.musicGain.gain.setTargetAtTime(0.55, now + durationSec, 0.35);
+      }
+    }
+
+    setMusicActive(active, levelIndex = this.musicLevel, resetPhrase = false) {
+      const levelChanged = levelIndex !== this.musicLevel;
+      this.musicActive = active;
+      this.musicLevel = levelIndex;
+      if (resetPhrase || levelChanged) {
+        this.musicStep = 0;
+        this.musicTimer = 0.08;
+      }
+
+      if (this.muted || !this.musicEnabled || !active) {
+        if (this.ctx && this.musicGain) {
+          const now = this.ctx.currentTime;
+          this.musicGain.gain.cancelScheduledValues(now);
+          this.musicGain.gain.setTargetAtTime(0.0001, now, 0.12);
+        }
+        return;
+      }
+
+      const ac = this.ensureContext();
+      if (ac && this.musicGain) {
+        const now = ac.currentTime;
+        this.musicGain.gain.cancelScheduledValues(now);
+        this.musicGain.gain.setTargetAtTime(0.55, now, 0.28);
+      }
+    }
+
+    setAudioActive(active, levelIndex = this.ambienceLevel, resetMusic = false) {
+      this.setAmbienceActive(active, levelIndex);
+      this.setMusicActive(active, levelIndex, resetMusic);
+    }
+
+    tickMusic(dt) {
+      if (!this.musicActive || !this.musicEnabled || this.muted) return;
+      const theme = MUSIC_THEMES[this.musicLevel % MUSIC_THEMES.length];
+      this.musicTimer -= dt;
+      if (this.musicTimer <= 0) {
+        this.musicTimer += theme.stepDur;
+        const idx = this.musicStep % theme.melody.length;
+        const note = theme.melody[idx];
+        const bass = theme.bass[idx];
+        if (note > 0) {
+          this.playTone(note, theme.stepDur * 0.92, theme.wave, 0.048, null, 0, this.musicGain);
+        }
+        if (bass > 0) {
+          this.playTone(bass, theme.stepDur * 1.45, theme.bassWave, 0.036, null, 0, this.musicGain);
+        }
+        this.musicStep = (this.musicStep + 1) % theme.melody.length;
+      }
     }
 
     tickAmbience(dt) {
@@ -206,25 +319,46 @@
       }
     }
 
+    setVolume(value) {
+      this.volume = Math.max(0, Math.min(1, value));
+      if (this.ctx && this.masterGain && !this.muted) {
+        const now = this.ctx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setTargetAtTime(Math.max(0.0001, this.volume), now, 0.03);
+      }
+      return this.volume;
+    }
+
+    toggleMusic() {
+      this.musicEnabled = !this.musicEnabled;
+      if (!this.musicEnabled) {
+        this.setMusicActive(false, this.musicLevel, false);
+      } else if (!this.muted && state.mode === "playing") {
+        this.ensureContext();
+        this.setMusicActive(true, state.levelIndex, false);
+      }
+      return this.musicEnabled;
+    }
+
     toggleMute() {
       this.muted = !this.muted;
       if (this.ctx && this.masterGain) {
         const now = this.ctx.currentTime;
         this.masterGain.gain.cancelScheduledValues(now);
-        this.masterGain.gain.setTargetAtTime(this.muted ? 0.0001 : 1, now, 0.04);
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0.0001 : Math.max(0.0001, this.volume), now, 0.04);
       }
       if (this.muted) {
-        this.setAmbienceActive(false, this.ambienceLevel);
+        this.setAudioActive(false, this.ambienceLevel, false);
       } else {
         this.ensureContext();
         if (state.mode === "playing") {
-          this.setAmbienceActive(true, state.levelIndex);
+          this.setAudioActive(true, state.levelIndex, false);
         }
       }
       return this.muted;
     }
 
-    playTone(freq, duration, type = "sine", volume = 0.1, slideTo = null, delay = 0) {
+    playTone(freq, duration, type = "sine", volume = 0.1, slideTo = null, delay = 0, targetNode = null) {
       const ac = this.ensureContext();
       if (!ac) return;
       const now = ac.currentTime + delay;
@@ -239,7 +373,7 @@
       gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
       osc.connect(gain);
-      gain.connect(this.outputNode || ac.destination);
+      gain.connect(targetNode || this.outputNode || ac.destination);
       osc.start(now);
       osc.stop(now + duration + 0.02);
     }
@@ -1086,7 +1220,7 @@
     state.elapsedTime = 0;
     loadLevel(0);
     state.mode = "playing";
-    sfx.setAmbienceActive(true, 0);
+    sfx.setAudioActive(true, 0, true);
     btnPause.textContent = "Pause";
     showOverlay(null);
   }
@@ -1103,7 +1237,7 @@
       state.mode = "paused";
       clearActiveInputs();
       sfx.playPause(true);
-      sfx.setAmbienceActive(false);
+      sfx.setAudioActive(false);
       btnPause.textContent = "Resume";
       if (pauseChamber && state.level) pauseChamber.textContent = `Chamber: ${state.level.name}`;
       if (pauseDepth) pauseDepth.textContent = `${state.levelIndex + 1} / ${LEVELS.length}`;
@@ -1113,7 +1247,7 @@
     } else if (state.mode === "paused") {
       state.mode = "playing";
       sfx.playPause(false);
-      sfx.setAmbienceActive(true, state.levelIndex);
+      sfx.setAudioActive(true, state.levelIndex, false);
       btnPause.textContent = "Pause";
       showOverlay(null);
     }
@@ -1124,7 +1258,7 @@
     state.confirmReturnMode = state.mode;
     state.mode = "confirmRestart";
     clearActiveInputs();
-    sfx.setAmbienceActive(false);
+    sfx.setAudioActive(false);
     if (confirmRestartText && state.level) {
       confirmRestartText.textContent = `Restart Depth ${state.levelIndex + 1} (${state.level.name})? Your position, chamber timer, relics, and obstacles will reset.`;
     }
@@ -1134,7 +1268,7 @@
   function cancelRestartConfirm() {
     if (state.mode !== "confirmRestart") return;
     state.mode = state.confirmReturnMode === "paused" ? "paused" : "playing";
-    if (state.mode === "playing") sfx.setAmbienceActive(true, state.levelIndex);
+    if (state.mode === "playing") sfx.setAudioActive(true, state.levelIndex, false);
     btnPause.textContent = state.mode === "paused" ? "Resume" : "Pause";
     showOverlay(state.mode === "paused" ? overlayPause : null);
   }
@@ -1146,7 +1280,7 @@
     state.elapsedTime = state.levelStartTime;
     loadLevel(state.levelIndex);
     state.mode = "playing";
-    sfx.setAmbienceActive(true, state.levelIndex);
+    sfx.setAudioActive(true, state.levelIndex, true);
     btnPause.textContent = "Pause";
     showOverlay(null);
   }
@@ -1154,7 +1288,7 @@
   function returnToMainMenu() {
     clearActiveInputs();
     state.mode = "start";
-    sfx.setAmbienceActive(false);
+    sfx.setAudioActive(false, 0, true);
     resetScoreTrackers(0, 0);
     state.levelStartScore = 0;
     state.levelStartRelics = 0;
@@ -1231,6 +1365,17 @@
 
   window.addEventListener("blur", clearActiveInputs);
 
+  function toggleMusicUI() {
+    const enabled = sfx.toggleMusic();
+    if (btnMusic) {
+      btnMusic.textContent = enabled ? "Music: ON" : "Music: OFF";
+      btnMusic.classList.toggle("muted", !enabled);
+      if (typeof btnMusic.setAttribute === "function") {
+        btnMusic.setAttribute("aria-pressed", String(!enabled));
+      }
+    }
+  }
+
   function toggleMuteUI() {
     const muted = sfx.toggleMute();
     btnMute.textContent = muted ? "Sound: OFF" : "Sound: ON";
@@ -1247,7 +1392,7 @@
       state.levelStartTime = state.elapsedTime;
       loadLevel(state.levelIndex + 1);
       state.mode = "playing";
-      sfx.setAmbienceActive(true, state.levelIndex);
+      sfx.setAudioActive(true, state.levelIndex, true);
       btnPause.textContent = "Pause";
       showOverlay(null);
     }
@@ -1256,7 +1401,14 @@
   btnStart.addEventListener("click", startGame);
   btnPause.addEventListener("click", pauseGame);
   btnRestartHud.addEventListener("click", openRestartConfirm);
+  if (btnMusic) btnMusic.addEventListener("click", toggleMusicUI);
   btnMute.addEventListener("click", toggleMuteUI);
+  if (volumeSlider) {
+    volumeSlider.addEventListener("input", (e) => {
+      const val = Number(e.target.value);
+      sfx.setVolume(Number.isFinite(val) ? val / 100 : 0.75);
+    });
+  }
   btnResume.addEventListener("click", pauseGame);
   btnRestartPause.addEventListener("click", openRestartConfirm);
   btnMainMenu.addEventListener("click", returnToMainMenu);
@@ -1592,7 +1744,7 @@
     // Victory is only allowed after completing the final level (Level 5)
     const isFinalVictory = Boolean(won && state.levelIndex === LEVELS.length - 1);
     state.mode = isFinalVictory ? "victory" : "gameover";
-    sfx.setAmbienceActive(false);
+    sfx.setAudioActive(false, state.levelIndex, true);
     state.displayScore = state.score;
     const finalTime = formatTime(state.elapsedTime);
     const levelName = state.level ? state.level.name : `Depth ${state.levelIndex + 1}`;
@@ -1665,6 +1817,7 @@
 
     state.elapsedTime += dt;
     sfx.tickAmbience(dt);
+    sfx.tickMusic(dt);
 
     if (state.bannerTimer > 0) state.bannerTimer = Math.max(0, state.bannerTimer - dt);
     if (state.cameraShake > 0) state.cameraShake = Math.max(0, state.cameraShake - dt * 18);
@@ -1980,7 +2133,7 @@
 
         if (state.levelIndex + 1 < LEVELS.length) {
           sfx.playUnlock();
-          sfx.setAmbienceActive(false);
+          sfx.setAudioActive(false);
           state.mode = "levelComplete";
           renderBonusHighlight(levelBonusBox, stealthBonus, d.state, true);
           levelSummary.textContent = `Chamber ${state.levelIndex + 1} cleared! Total Gold: ${state.score} (${state.totalRelicsCollected} relics) | Time: ${formatTime(state.elapsedTime)}.`;
