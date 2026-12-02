@@ -16,6 +16,9 @@
   const hudTotalRelics = document.getElementById("hud-total-relics");
   const hudScore = document.getElementById("hud-score");
   const hudScoreDelta = document.getElementById("hud-score-delta");
+  const hudBestScore = document.getElementById("hud-best-score");
+  const menuBestScore = document.getElementById("menu-best-score");
+  const btnClearBest = document.getElementById("btn-clear-best");
   const hudTimer = document.getElementById("hud-timer");
   const hudDashPill = document.getElementById("hud-dash-pill");
   const hudDashState = document.getElementById("hud-dash-state");
@@ -1062,10 +1065,48 @@
     joyPointerId: null,
   };
 
+  const BEST_SCORE_STORAGE_KEY = "dragon_cave_best_score_v1";
+
+  function loadBestScore() {
+    try {
+      if (typeof localStorage === "undefined") return 0;
+      const raw = localStorage.getItem(BEST_SCORE_STORAGE_KEY);
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function saveBestScore(value) {
+    try {
+      if (typeof localStorage === "undefined") return;
+      const safeVal = Math.max(0, Math.floor(Number(value) || 0));
+      localStorage.setItem(BEST_SCORE_STORAGE_KEY, String(safeVal));
+    } catch (_) {
+      // Ignore storage quota or private-mode restrictions
+    }
+  }
+
+  function clearBestScore() {
+    state.bestScore = 0;
+    state.newRecordThisRun = false;
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.removeItem(BEST_SCORE_STORAGE_KEY);
+      }
+    } catch (_) {
+      // Ignore storage errors
+    }
+    updateHud();
+  }
+
   const state = {
     mode: "start", // "start" | "playing" | "paused" | "levelComplete" | "gameover" | "victory"
     levelIndex: 0,
     score: 0,
+    bestScore: loadBestScore(),
+    newRecordThisRun: false,
     displayScore: 0,
     scoreBumpTimer: 0,
     scoreDeltaTimer: 0,
@@ -1236,6 +1277,8 @@
   function startGame() {
     sfx.ensureContext();
     resetScoreTrackers(0, 0);
+    state.bestScore = Math.max(state.bestScore, loadBestScore());
+    state.newRecordThisRun = false;
     state.levelStartScore = 0;
     state.levelStartRelics = 0;
     state.levelStartTime = 0;
@@ -1327,6 +1370,7 @@
   function returnToMainMenu() {
     clearActiveInputs();
     state.mode = "start";
+    state.newRecordThisRun = false;
     sfx.setAudioActive(false, 0, true);
     resetScoreTrackers(0, 0);
     state.levelStartScore = 0;
@@ -1459,6 +1503,7 @@
   }
 
   btnStart.addEventListener("click", startGame);
+  if (btnClearBest) btnClearBest.addEventListener("click", clearBestScore);
   if (btnInstructions) btnInstructions.addEventListener("click", openInstructions);
   if (btnInstructionsBack) btnInstructionsBack.addEventListener("click", closeInstructions);
   btnPause.addEventListener("click", pauseGame);
@@ -1762,6 +1807,11 @@
   function addScore(points) {
     if (points <= 0) return;
     state.score += points;
+    if (state.score > state.bestScore) {
+      state.bestScore = state.score;
+      state.newRecordThisRun = true;
+      saveBestScore(state.bestScore);
+    }
     state.lastScoreDelta = state.scoreDeltaTimer > 0 ? state.lastScoreDelta + points : points;
     state.scoreDeltaTimer = 1.25;
     state.scoreBumpTimer = 0.24;
@@ -1825,6 +1875,16 @@
       const showDelta = state.scoreDeltaTimer > 0 && state.lastScoreDelta > 0;
       hudScoreDelta.textContent = showDelta ? `+${state.lastScoreDelta}` : "";
       hudScoreDelta.classList.toggle("visible", showDelta);
+    }
+    if (hudBestScore) {
+      hudBestScore.textContent = `${state.bestScore}`;
+      hudBestScore.classList.toggle("new-record", Boolean(state.newRecordThisRun && state.bestScore > 0));
+    }
+    if (menuBestScore) {
+      menuBestScore.textContent = `${state.bestScore}`;
+    }
+    if (btnClearBest) {
+      btnClearBest.disabled = state.bestScore <= 0;
     }
     hudTimer.textContent = formatTime(state.elapsedTime);
 
