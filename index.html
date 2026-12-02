@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Dragon Cave — 2D Fantasy Stealth Adventure</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -228,16 +228,31 @@
       <div class="status-hint" id="hud-hint">
         Collect all glowing relics to unseal the Runic Gate. Hold <strong>Shift</strong> to sneak past the dragon.
       </div>
-      <div class="touch-controls" aria-label="Touch Controls">
-        <div class="dpad">
-          <button class="touch-btn up" data-dir="up" type="button" aria-label="Move Up">&#9650;</button>
-          <button class="touch-btn left" data-dir="left" type="button" aria-label="Move Left">&#9664;</button>
-          <button class="touch-btn down" data-dir="down" type="button" aria-label="Move Down">&#9660;</button>
-          <button class="touch-btn right" data-dir="right" type="button" aria-label="Move Right">&#9654;</button>
+      <div id="touch-controls" class="touch-controls" aria-label="Touch Controls">
+        <div class="joystick-cluster">
+          <div
+            id="touch-joystick"
+            class="joystick-base"
+            role="application"
+            aria-label="Virtual Movement Joystick"
+          >
+            <div class="joystick-ring" aria-hidden="true"></div>
+            <div class="joystick-crosshair" aria-hidden="true"></div>
+            <div id="touch-joystick-knob" class="joystick-knob" aria-hidden="true"></div>
+          </div>
+          <span class="touch-caption">MOVE</span>
         </div>
         <div class="action-pads">
-          <button id="touch-sneak" class="touch-action" type="button">Sneak</button>
-          <button id="touch-dash" class="touch-action" type="button">Dash</button>
+          <button id="touch-sneak" class="touch-action touch-sneak" type="button" aria-pressed="false" aria-label="Toggle Sneak Mode">
+            <span class="touch-action-icon" aria-hidden="true">&#9672;</span>
+            <span class="touch-action-title">SNEAK</span>
+            <span id="touch-sneak-badge" class="touch-action-badge">OFF</span>
+          </button>
+          <button id="touch-dash" class="touch-action touch-dash ready" type="button" aria-label="Dash">
+            <span class="touch-action-icon" aria-hidden="true">&#10148;</span>
+            <span class="touch-action-title">DASH</span>
+            <span id="touch-dash-badge" class="touch-action-badge">READY</span>
+          </button>
         </div>
       </div>
     </footer>

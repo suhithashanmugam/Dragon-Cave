@@ -66,8 +66,13 @@
   const btnPlayAgain = document.getElementById("btn-play-again");
   const btnEndMainMenu = document.getElementById("btn-end-main-menu");
 
+  const touchControls = document.getElementById("touch-controls");
+  const touchJoystick = document.getElementById("touch-joystick");
+  const touchJoystickKnob = document.getElementById("touch-joystick-knob");
   const touchSneakBtn = document.getElementById("touch-sneak");
+  const touchSneakBadge = document.getElementById("touch-sneak-badge");
   const touchDashBtn = document.getElementById("touch-dash");
+  const touchDashBadge = document.getElementById("touch-dash-badge");
 
   // ---------------------------------------------------------------------------
   // Procedural Web Audio Synthesizer & 5-Level Music Sequencer
@@ -1048,8 +1053,10 @@
   // ---------------------------------------------------------------------------
   const input = {
     keys: new Set(),
-    touchDirs: new Set(),
     touchSneak: false,
+    joyX: 0,
+    joyY: 0,
+    joyPointerId: null,
   };
 
   const state = {
@@ -1124,6 +1131,9 @@
     [overlayStart, overlayPause, overlayConfirmRestart, overlayLevel, overlayEnd].forEach((el) => {
       if (el) el.classList.toggle("visible", el === target);
     });
+    if (document.body && document.body.classList) {
+      document.body.classList.toggle("is-playing", state.mode === "playing");
+    }
   }
 
   function showBanner(text, duration = 2.2) {
@@ -1235,11 +1245,27 @@
     showOverlay(null);
   }
 
+  function resetJoystick() {
+    input.joyX = 0;
+    input.joyY = 0;
+    input.joyPointerId = null;
+    if (touchJoystick) touchJoystick.classList.remove("active");
+    if (touchJoystickKnob && touchJoystickKnob.style) {
+      touchJoystickKnob.style.transform = "translate(0px, 0px)";
+    }
+  }
+
   function clearActiveInputs() {
     input.keys.clear();
-    input.touchDirs.clear();
+    resetJoystick();
     input.touchSneak = false;
-    touchSneakBtn.classList.remove("active");
+    if (touchSneakBtn) {
+      touchSneakBtn.classList.remove("active");
+      if (typeof touchSneakBtn.setAttribute === "function") {
+        touchSneakBtn.setAttribute("aria-pressed", "false");
+      }
+    }
+    if (touchSneakBadge) touchSneakBadge.textContent = "OFF";
   }
 
   function pauseGame() {
@@ -1435,47 +1461,123 @@
   });
   btnEndMainMenu.addEventListener("click", returnToMainMenu);
 
-  // Touch / Mouse Controls
-  document.querySelectorAll(".touch-btn").forEach((btn) => {
-    const dir = btn.dataset.dir;
-    const activate = (ev) => {
-      ev.preventDefault();
-      input.touchDirs.add(dir);
+  // Touch / Virtual Joystick & Mobile Controls
+  function updateJoystickFromClient(clientX, clientY) {
+    if (!touchJoystick || typeof touchJoystick.getBoundingClientRect !== "function") return;
+    const rect = touchJoystick.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    const maxRadius = Math.max(24, rect.width * 0.36);
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    const clampedDist = Math.min(dist, maxRadius);
+    const nx = dist > 0 ? dx / dist : 0;
+    const ny = dist > 0 ? dy / dist : 0;
+
+    if (touchJoystickKnob && touchJoystickKnob.style) {
+      touchJoystickKnob.style.transform = `translate(${(nx * clampedDist).toFixed(1)}px, ${(ny * clampedDist).toFixed(1)}px)`;
+    }
+
+    const norm = clampedDist / maxRadius;
+    const deadzone = 0.12;
+    if (norm <= deadzone) {
+      input.joyX = 0;
+      input.joyY = 0;
+    } else {
+      const scaled = (norm - deadzone) / (1 - deadzone);
+      input.joyX = nx * scaled;
+      input.joyY = ny * scaled;
+    }
+  }
+
+  if (touchJoystick) {
+    touchJoystick.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      sfx.ensureContext();
+      input.joyPointerId = e.pointerId;
+      if (typeof touchJoystick.setPointerCapture === "function") {
+        try {
+          touchJoystick.setPointerCapture(e.pointerId);
+        } catch (_) {
+          // Ignore capture failures on synthetic/headless events
+        }
+      }
+      touchJoystick.classList.add("active");
+      updateJoystickFromClient(e.clientX, e.clientY);
+    });
+
+    const handleJoyMove = (e) => {
+      if (input.joyPointerId === null || e.pointerId !== input.joyPointerId) return;
+      e.preventDefault();
+      updateJoystickFromClient(e.clientX, e.clientY);
     };
-    const deactivate = (ev) => {
-      ev.preventDefault();
-      input.touchDirs.delete(dir);
+
+    const handleJoyEnd = (e) => {
+      if (input.joyPointerId === null || e.pointerId !== input.joyPointerId) return;
+      e.preventDefault();
+      resetJoystick();
     };
-    btn.addEventListener("pointerdown", activate);
-    btn.addEventListener("pointerup", deactivate);
-    btn.addEventListener("pointerleave", deactivate);
-    btn.addEventListener("pointercancel", deactivate);
+
+    touchJoystick.addEventListener("pointermove", handleJoyMove);
+    touchJoystick.addEventListener("pointerup", handleJoyEnd);
+    touchJoystick.addEventListener("pointercancel", handleJoyEnd);
+    window.addEventListener("pointermove", handleJoyMove);
+    window.addEventListener("pointerup", handleJoyEnd);
+    window.addEventListener("pointercancel", handleJoyEnd);
+  }
+
+  if (touchSneakBtn) {
+    touchSneakBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      sfx.ensureContext();
+      input.touchSneak = !input.touchSneak;
+      updateHud();
+    });
+  }
+
+  if (touchDashBtn) {
+    touchDashBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      sfx.ensureContext();
+      triggerDash();
+    });
+  }
+
+  // Prevent accidental page scrolling or bounce gestures on touch devices during gameplay
+  [touchControls, touchJoystick, touchSneakBtn, touchDashBtn, canvas].forEach((el) => {
+    if (!el) return;
+    el.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+    el.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
   });
 
-  touchSneakBtn.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    input.touchSneak = !input.touchSneak;
-    touchSneakBtn.classList.toggle("active", input.touchSneak);
-  });
-
-  touchDashBtn.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    triggerDash();
-  });
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener(
+      "touchmove",
+      (e) => {
+        if (state.mode === "playing" && e.target !== volumeSlider) {
+          e.preventDefault();
+        }
+      },
+      { passive: false }
+    );
+  }
 
   function getMoveVector() {
     let x = 0;
     let y = 0;
-    if (input.keys.has("KeyW") || input.keys.has("ArrowUp") || input.touchDirs.has("up")) y -= 1;
-    if (input.keys.has("KeyS") || input.keys.has("ArrowDown") || input.touchDirs.has("down")) y += 1;
-    if (input.keys.has("KeyA") || input.keys.has("ArrowLeft") || input.touchDirs.has("left")) x -= 1;
-    if (input.keys.has("KeyD") || input.keys.has("ArrowRight") || input.touchDirs.has("right")) x += 1;
-    if (x !== 0 && y !== 0) {
-      const inv = 1 / Math.SQRT2;
-      x *= inv;
-      y *= inv;
+    if (input.keys.has("KeyW") || input.keys.has("ArrowUp")) y -= 1;
+    if (input.keys.has("KeyS") || input.keys.has("ArrowDown")) y += 1;
+    if (input.keys.has("KeyA") || input.keys.has("ArrowLeft")) x -= 1;
+    if (input.keys.has("KeyD") || input.keys.has("ArrowRight")) x += 1;
+    if (x !== 0 || y !== 0) {
+      const inv = x !== 0 && y !== 0 ? 1 / Math.SQRT2 : 1;
+      return { x: x * inv, y: y * inv };
     }
-    return { x, y };
+    if (input.joyX !== 0 || input.joyY !== 0) {
+      return { x: input.joyX, y: input.joyY };
+    }
+    return { x: 0, y: 0 };
   }
 
   // ---------------------------------------------------------------------------
@@ -1714,12 +1816,23 @@
           : 100;
       hudDashFill.style.width = `${Math.round(pct)}%`;
       hudDashPill.classList.toggle("ready", ready);
-      hudDashState.textContent = p.dashTimer > 0 ? "DASH!" : ready ? "READY" : `${p.dashCooldown.toFixed(1)}s`;
+      const dashLabel = p.dashTimer > 0 ? "DASH!" : ready ? "READY" : `${p.dashCooldown.toFixed(1)}s`;
+      hudDashState.textContent = dashLabel;
+      if (touchDashBtn) touchDashBtn.classList.toggle("ready", ready);
+      if (touchDashBadge) touchDashBadge.textContent = dashLabel;
     }
     if (p && hudSneakPill && hudSneakState) {
-      const sneakingNow = Boolean(p.sneaking && p.dashTimer <= 0);
+      const sneakingNow = Boolean((p.sneaking || input.touchSneak) && p.dashTimer <= 0);
       hudSneakPill.classList.toggle("active", sneakingNow);
       hudSneakState.textContent = sneakingNow ? "ACTIVE" : "OFF";
+    }
+    if (touchSneakBtn) {
+      const touchActive = Boolean(input.touchSneak);
+      touchSneakBtn.classList.toggle("active", touchActive);
+      if (typeof touchSneakBtn.setAttribute === "function") {
+        touchSneakBtn.setAttribute("aria-pressed", String(touchActive));
+      }
+      if (touchSneakBadge) touchSneakBadge.textContent = touchActive ? "ON" : "OFF";
     }
 
     const d = state.dragon;
