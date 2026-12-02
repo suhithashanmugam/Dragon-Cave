@@ -37,7 +37,10 @@
   const endChamber = document.getElementById("end-chamber");
   const endLevel = document.getElementById("end-level");
   const endScore = document.getElementById("end-score");
+  const endRelics = document.getElementById("end-relics");
   const endTime = document.getElementById("end-time");
+  const endLevelsList = document.getElementById("end-levels-list");
+  const victoryConfetti = document.getElementById("victory-confetti");
   const endBonusBox = document.getElementById("end-bonus-box");
   const endSummary = document.getElementById("end-summary");
 
@@ -880,6 +883,7 @@
     state.floatingTexts = [];
     state.noiseRings = [];
     state.cameraShake = 0;
+    renderVictoryCelebration(false);
 
     hudHint.innerHTML = def.hint;
     showBanner(`Depth ${index + 1}: ${def.name}`, 2.6);
@@ -1361,38 +1365,79 @@
     }
   }
 
+  function renderVictoryCelebration(active) {
+    if (endLevelsList) {
+      endLevelsList.innerHTML = active
+        ? LEVELS.map(
+          (lvl, idx) =>
+            `<div class="completed-level-pill" style="animation-delay: ${idx * 85}ms"><span class="check">&#10003;</span><span>${idx + 1}. ${lvl.name}</span></div>`
+        ).join("")
+        : "";
+    }
+
+    if (victoryConfetti) {
+      if (!active) {
+        victoryConfetti.innerHTML = "";
+      } else {
+        const colors = ["#ffd989", "#46e0c2", "#ff6b8b", "#78a6ff", "#c58bff", "#ff9248"];
+        const pieces = [];
+        for (let i = 0; i < 32; i++) {
+          const left = ((i * 31) % 97) + 1.5;
+          const delay = ((i * 0.17) % 2.4).toFixed(2);
+          const duration = (2.6 + ((i * 0.37) % 1.8)).toFixed(2);
+          const width = 6 + (i % 4) * 2;
+          const height = 9 + (i % 3) * 3;
+          const color = colors[i % colors.length];
+          pieces.push(
+            `<span class="confetti-piece" style="left:${left}%;width:${width}px;height:${height}px;background:${color};animation-delay:${delay}s;animation-duration:${duration}s;"></span>`
+          );
+        }
+        victoryConfetti.innerHTML = pieces.join("");
+      }
+    }
+  }
+
   function endGame(won, reasonText) {
-    state.mode = won ? "victory" : "gameover";
+    // Victory is only allowed after completing the final level (Level 5)
+    const isFinalVictory = Boolean(won && state.levelIndex === LEVELS.length - 1);
+    state.mode = isFinalVictory ? "victory" : "gameover";
     state.displayScore = state.score;
     const finalTime = formatTime(state.elapsedTime);
     const levelName = state.level ? state.level.name : `Depth ${state.levelIndex + 1}`;
     updateHud();
 
-    overlayEnd.classList.toggle("is-gameover", !won);
-    overlayEnd.classList.toggle("is-victory", won);
+    overlayEnd.classList.toggle("is-gameover", !isFinalVictory);
+    overlayEnd.classList.toggle("is-victory", isFinalVictory);
     if (endLevel) endLevel.textContent = `${state.levelIndex + 1} / ${LEVELS.length}`;
     if (endScore) endScore.textContent = `${state.score}`;
+    if (endRelics) endRelics.textContent = `${state.totalRelicsCollected}`;
     if (endTime) endTime.textContent = finalTime;
 
-    if (won) {
+    if (isFinalVictory) {
       sfx.playWin();
-      endEyebrow.textContent = "LEGENDARY THIEF";
-      endHeading.textContent = "Escaped the Dragon Cave!";
-      if (endChamber) endChamber.textContent = `All ${LEVELS.length} Chambers Conquered`;
+      endEyebrow.textContent = "LEGENDARY MASTER THIEF";
+      endHeading.textContent = "Dragon Cave Conquered!";
+      if (endChamber) endChamber.textContent = `All ${LEVELS.length} Chambers Completed`;
       btnPlayAgain.textContent = "Play Again";
+      renderVictoryCelebration(true);
       renderBonusHighlight(
         endBonusBox,
         state.lastStealthBonus,
         state.dragon ? state.dragon.state : "sleeping",
         true
       );
-      endSummary.textContent = `You escaped with ${state.totalRelicsCollected} relics and ${state.score} gold!`;
+      if (state.player) {
+        spawnParticles(state.player.x, state.player.y, "#ffd989", 20, 140, "sparkle");
+        spawnParticles(state.player.x, state.player.y, "#46e0c2", 16, 120, "sparkle");
+      }
+      endSummary.textContent = `Congratulations! You outsmarted the Wyrm across all ${LEVELS.length} chambers, collecting ${state.totalRelicsCollected} relics for ${state.score} gold in ${finalTime}!`;
     } else {
       sfx.playDefeat();
       endEyebrow.textContent = "FATE SEALED";
       endHeading.textContent = "Game Over";
       if (endChamber) endChamber.textContent = `Lost on Level ${state.levelIndex + 1}: ${levelName}`;
       btnPlayAgain.textContent = "Try Again";
+      renderVictoryCelebration(false);
       renderBonusHighlight(endBonusBox, 0, "awake", false);
       endSummary.textContent = `${reasonText} Relics collected: ${state.totalRelicsCollected}.`;
     }

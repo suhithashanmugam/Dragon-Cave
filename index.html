@@ -167,7 +167,9 @@
 
       <!-- Game Over / Victory Overlay -->
       <section id="overlay-end" class="overlay" aria-labelledby="end-heading">
+        <div id="victory-confetti" class="victory-confetti" aria-hidden="true"></div>
         <div class="modal-card compact end-card">
+          <div id="victory-crest" class="victory-crest" aria-hidden="true">&#9813;</div>
           <p id="end-eyebrow" class="eyebrow">FATE SEALED</p>
           <h2 id="end-heading">Consumed by Dragonfire</h2>
           <p id="end-chamber" class="end-chamber-badge"></p>
@@ -181,10 +183,15 @@
               <span id="end-score" class="value">0</span>
             </div>
             <div class="pause-stat">
+              <span class="label">RELICS</span>
+              <span id="end-relics" class="value">0</span>
+            </div>
+            <div class="pause-stat">
               <span class="label">TIME</span>
               <span id="end-time" class="value">00:00</span>
             </div>
           </div>
+          <div id="end-levels-list" class="completed-levels-list" aria-label="Completed Chambers"></div>
           <div id="end-bonus-box" class="bonus-highlight" aria-live="polite"></div>
           <p id="end-summary" class="subtitle"></p>
           <div class="btn-row end-actions">
