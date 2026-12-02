@@ -108,15 +108,31 @@
       </section>
 
       <!-- Pause Overlay -->
-      <section id="overlay-pause" class="overlay" aria-labelledby="pause-heading">
-        <div class="modal-card compact">
+      <section id="overlay-pause" class="overlay overlay-pause" aria-labelledby="pause-heading">
+        <div class="modal-card compact pause-card">
           <p class="eyebrow">EXPEDITION PAUSED</p>
-          <h2 id="pause-heading">Catch Your Breath</h2>
-          <p class="subtitle">The cavern waits in silence.</p>
-          <div class="btn-row">
-            <button id="btn-resume" class="primary-btn" type="button">Resume</button>
-            <button id="btn-restart-pause" class="secondary-btn" type="button">Restart</button>
+          <h2 id="pause-heading">Game Paused</h2>
+          <p id="pause-chamber" class="subtitle">The cavern waits in silence.</p>
+          <div id="pause-stats" class="pause-stats" aria-live="polite">
+            <div class="pause-stat">
+              <span class="label">DEPTH</span>
+              <span id="pause-depth" class="value">1 / 5</span>
+            </div>
+            <div class="pause-stat">
+              <span class="label">GOLD</span>
+              <span id="pause-score" class="value">0</span>
+            </div>
+            <div class="pause-stat">
+              <span class="label">TIME</span>
+              <span id="pause-time" class="value">00:00</span>
+            </div>
           </div>
+          <div class="pause-actions">
+            <button id="btn-resume" class="primary-btn" type="button">Resume Game</button>
+            <button id="btn-restart-pause" class="secondary-btn" type="button">Restart Level</button>
+            <button id="btn-main-menu" class="secondary-btn" type="button">Main Menu</button>
+          </div>
+          <p class="pause-shortcut">Press <kbd>P</kbd> or <kbd>Esc</kbd> to resume</p>
         </div>
       </section>
 

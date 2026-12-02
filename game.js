@@ -26,6 +26,10 @@
 
   const levelBonusBox = document.getElementById("level-bonus-box");
   const levelSummary = document.getElementById("level-summary");
+  const pauseChamber = document.getElementById("pause-chamber");
+  const pauseDepth = document.getElementById("pause-depth");
+  const pauseScore = document.getElementById("pause-score");
+  const pauseTime = document.getElementById("pause-time");
   const endEyebrow = document.getElementById("end-eyebrow");
   const endHeading = document.getElementById("end-heading");
   const endBonusBox = document.getElementById("end-bonus-box");
@@ -36,6 +40,7 @@
   const btnMute = document.getElementById("btn-mute");
   const btnResume = document.getElementById("btn-resume");
   const btnRestartPause = document.getElementById("btn-restart-pause");
+  const btnMainMenu = document.getElementById("btn-main-menu");
   const btnNextLevel = document.getElementById("btn-next-level");
   const btnPlayAgain = document.getElementById("btn-play-again");
 
@@ -725,6 +730,8 @@
     scoreDeltaTimer: 0,
     lastScoreDelta: 0,
     totalRelicsCollected: 0,
+    levelStartScore: 0,
+    levelStartRelics: 0,
     lastStealthBonus: 0,
     elapsedTime: 0,
     time: 0,
@@ -867,29 +874,73 @@
     updateHud();
   }
 
-  function startGame() {
-    sfx.ensureContext();
-    state.score = 0;
-    state.displayScore = 0;
+  function resetScoreTrackers(baseScore = 0, baseRelics = 0) {
+    state.score = baseScore;
+    state.displayScore = baseScore;
     state.scoreBumpTimer = 0;
     state.scoreDeltaTimer = 0;
     state.lastScoreDelta = 0;
-    state.totalRelicsCollected = 0;
+    state.totalRelicsCollected = baseRelics;
+  }
+
+  function startGame() {
+    sfx.ensureContext();
+    resetScoreTrackers(0, 0);
+    state.levelStartScore = 0;
+    state.levelStartRelics = 0;
     state.lastStealthBonus = 0;
     state.elapsedTime = 0;
     loadLevel(0);
     state.mode = "playing";
+    btnPause.textContent = "Pause";
     showOverlay(null);
+  }
+
+  function clearActiveInputs() {
+    input.keys.clear();
+    input.touchDirs.clear();
+    input.touchSneak = false;
+    touchSneakBtn.classList.remove("active");
   }
 
   function pauseGame() {
     if (state.mode === "playing") {
       state.mode = "paused";
+      clearActiveInputs();
+      btnPause.textContent = "Resume";
+      if (pauseChamber && state.level) pauseChamber.textContent = `Chamber: ${state.level.name}`;
+      if (pauseDepth) pauseDepth.textContent = `${state.levelIndex + 1} / ${LEVELS.length}`;
+      if (pauseScore) pauseScore.textContent = `${state.score}`;
+      if (pauseTime) pauseTime.textContent = formatTime(state.elapsedTime);
       showOverlay(overlayPause);
     } else if (state.mode === "paused") {
       state.mode = "playing";
+      btnPause.textContent = "Pause";
       showOverlay(null);
     }
+  }
+
+  function restartCurrentLevel() {
+    sfx.ensureContext();
+    clearActiveInputs();
+    resetScoreTrackers(state.levelStartScore, state.levelStartRelics);
+    loadLevel(state.levelIndex);
+    state.mode = "playing";
+    btnPause.textContent = "Pause";
+    showOverlay(null);
+  }
+
+  function returnToMainMenu() {
+    clearActiveInputs();
+    state.mode = "start";
+    resetScoreTrackers(0, 0);
+    state.levelStartScore = 0;
+    state.levelStartRelics = 0;
+    state.lastStealthBonus = 0;
+    state.elapsedTime = 0;
+    loadLevel(0);
+    btnPause.textContent = "Pause";
+    showOverlay(overlayStart);
   }
 
   function triggerDash() {
@@ -949,11 +1000,7 @@
     input.keys.delete(e.code);
   });
 
-  window.addEventListener("blur", () => {
-    input.keys.clear();
-    input.touchDirs.clear();
-    input.touchSneak = false;
-  });
+  window.addEventListener("blur", clearActiveInputs);
 
   function toggleMuteUI() {
     const muted = sfx.toggleMute();
@@ -962,8 +1009,11 @@
 
   function advanceLevel() {
     if (state.levelIndex + 1 < LEVELS.length) {
+      state.levelStartScore = state.score;
+      state.levelStartRelics = state.totalRelicsCollected;
       loadLevel(state.levelIndex + 1);
       state.mode = "playing";
+      btnPause.textContent = "Pause";
       showOverlay(null);
     }
   }
@@ -972,7 +1022,8 @@
   btnPause.addEventListener("click", pauseGame);
   btnMute.addEventListener("click", toggleMuteUI);
   btnResume.addEventListener("click", pauseGame);
-  btnRestartPause.addEventListener("click", startGame);
+  btnRestartPause.addEventListener("click", restartCurrentLevel);
+  btnMainMenu.addEventListener("click", returnToMainMenu);
   btnNextLevel.addEventListener("click", advanceLevel);
   btnPlayAgain.addEventListener("click", startGame);
 
@@ -1293,6 +1344,8 @@
   // Main Update Loop
   // ---------------------------------------------------------------------------
   function update(dt) {
+    if (state.mode === "paused") return;
+
     state.time += dt;
 
     // Ambient dust always drifts smoothly

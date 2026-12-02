@@ -365,6 +365,65 @@ body {
   pointer-events: auto;
 }
 
+.overlay-pause {
+  background: radial-gradient(circle at center, rgba(6, 8, 14, 0.78), rgba(2, 3, 7, 0.92));
+  backdrop-filter: blur(6px);
+}
+
+.pause-card {
+  width: min(410px, 100%);
+  border-color: rgba(240, 185, 91, 0.48);
+}
+
+.pause-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 18px;
+}
+
+.pause-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 6px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+}
+
+.pause-stat .label {
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.pause-stat .value {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--gold-bright);
+  font-variant-numeric: tabular-nums;
+}
+
+.pause-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-bottom: 12px;
+}
+
+.pause-actions .primary-btn,
+.pause-actions .secondary-btn {
+  width: 100%;
+}
+
+.pause-shortcut {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
 .modal-card {
   width: min(560px, 100%);
   padding: 26px 28px;
