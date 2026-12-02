@@ -27,6 +27,7 @@
   const hudHint = document.getElementById("hud-hint");
 
   const overlayStart = document.getElementById("overlay-start");
+  const overlayInstructions = document.getElementById("overlay-instructions");
   const overlayPause = document.getElementById("overlay-pause");
   const overlayConfirmRestart = document.getElementById("overlay-confirm-restart");
   const overlayLevel = document.getElementById("overlay-level");
@@ -52,6 +53,8 @@
   const endSummary = document.getElementById("end-summary");
 
   const btnStart = document.getElementById("btn-start");
+  const btnInstructions = document.getElementById("btn-instructions");
+  const btnInstructionsBack = document.getElementById("btn-instructions-back");
   const btnPause = document.getElementById("btn-pause");
   const btnRestartHud = document.getElementById("btn-restart-hud");
   const btnMusic = document.getElementById("btn-music");
@@ -1128,7 +1131,7 @@
   window.addEventListener("resize", resizeCanvas);
 
   function showOverlay(target) {
-    [overlayStart, overlayPause, overlayConfirmRestart, overlayLevel, overlayEnd].forEach((el) => {
+    [overlayStart, overlayInstructions, overlayPause, overlayConfirmRestart, overlayLevel, overlayEnd].forEach((el) => {
       if (el) el.classList.toggle("visible", el === target);
     });
     if (document.body && document.body.classList) {
@@ -1336,6 +1339,18 @@
     showOverlay(overlayStart);
   }
 
+  function openInstructions() {
+    if (state.mode !== "start") return;
+    state.mode = "instructions";
+    showOverlay(overlayInstructions);
+  }
+
+  function closeInstructions() {
+    if (state.mode !== "instructions") return;
+    state.mode = "start";
+    showOverlay(overlayStart);
+  }
+
   function triggerDash() {
     if (state.mode !== "playing") return;
     const p = state.player;
@@ -1377,11 +1392,16 @@
         triggerDash();
       }
     } else if (code === "KeyP" || code === "Escape") {
-      if (state.mode === "confirmRestart" && code === "Escape") {
+      if (state.mode === "instructions" && code === "Escape") {
+        closeInstructions();
+      } else if (state.mode === "confirmRestart" && code === "Escape") {
         cancelRestartConfirm();
       } else if (state.mode === "playing" || state.mode === "paused") {
         pauseGame();
       }
+    } else if (code === "KeyH") {
+      if (state.mode === "start") openInstructions();
+      else if (state.mode === "instructions") closeInstructions();
     } else if (code === "KeyR") {
       if (state.mode === "playing" || state.mode === "paused") {
         openRestartConfirm();
@@ -1439,6 +1459,8 @@
   }
 
   btnStart.addEventListener("click", startGame);
+  if (btnInstructions) btnInstructions.addEventListener("click", openInstructions);
+  if (btnInstructionsBack) btnInstructionsBack.addEventListener("click", closeInstructions);
   btnPause.addEventListener("click", pauseGame);
   btnRestartHud.addEventListener("click", openRestartConfirm);
   if (btnMusic) btnMusic.addEventListener("click", toggleMusicUI);
@@ -1953,7 +1975,7 @@
       if (dust.x > WIDTH - 10) dust.x = 12;
     }
 
-    if (state.mode === "start" && state.dragon) {
+    if ((state.mode === "start" || state.mode === "instructions") && state.dragon) {
       state.dragon.breathPhase += dt * 1.65;
       state.dragon.tailPhase += dt * 1.25;
     }

@@ -100,35 +100,160 @@
           <p class="eyebrow">SUBTERRANEAN STEALTH ADVENTURE</p>
           <h2 id="start-heading">DRAGON CAVE</h2>
           <p class="subtitle">
-            Slip through the shadowed caverns, gather the dragon's stolen relics,
+            Slip through five shadowed caverns, gather the dragon's stolen relics,
             and unlock the Runic Exit without waking the ancient Wyrm.
           </p>
 
-          <div class="legend-grid">
-            <div class="legend-item">
-              <kbd>WASD</kbd> / <kbd>Arrows</kbd>
-              <span>Navigate cave</span>
+          <div class="start-badges" aria-label="Key Features">
+            <span class="start-badge">5 Deep Chambers</span>
+            <span class="start-badge">Stealth &amp; Quick Dash</span>
+            <span class="start-badge">Runic Relics &amp; Sentinels</span>
+          </div>
+
+          <div class="btn-row start-actions">
+            <button id="btn-start" class="primary-btn" type="button">Enter the Cave</button>
+            <button id="btn-instructions" class="secondary-btn" type="button">How to Play</button>
+          </div>
+          <p class="pause-shortcut">Press <kbd>Enter</kbd> or <kbd>Space</kbd> to start &bull; <kbd>H</kbd> for How to Play</p>
+        </div>
+      </section>
+
+      <!-- Instructions / How to Play Overlay -->
+      <section id="overlay-instructions" class="overlay overlay-instructions" aria-labelledby="instructions-heading">
+        <div class="modal-card instructions-card">
+          <div class="instructions-header">
+            <p class="eyebrow">ADVENTURER'S FIELD GUIDE</p>
+            <h2 id="instructions-heading">How to Play</h2>
+          </div>
+
+          <!-- Objective -->
+          <div class="guide-section guide-objective">
+            <div class="guide-icon icon-gold" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5" fill="currentColor" stroke="none" />
+              </svg>
             </div>
-            <div class="legend-item">
-              <kbd>Shift</kbd>
-              <span>Sneak silently</span>
-            </div>
-            <div class="legend-item">
-              <kbd>Space</kbd>
-              <span>Quick dash</span>
-            </div>
-            <div class="legend-item">
-              <kbd>P</kbd> / <kbd>R</kbd>
-              <span>Pause / Restart</span>
+            <div>
+              <h3>Game Objective</h3>
+              <p>
+                Explore all <strong>five caverns</strong>, collect every glowing relic in the room to unseal the
+                <strong>Runic Gate</strong>, and step into the portal before patrolling sentinels or dragonfire claim you.
+              </p>
             </div>
           </div>
 
-          <div class="tips-box">
-            <strong>Watch your step:</strong> Bone piles &amp; shallow puddles echo loudly.
-            When the dragon stirs, freeze or hold <kbd>Shift</kbd> until it settles back to sleep.
+          <!-- Keyboard Controls & Stealth / Relic Tactics -->
+          <div class="instructions-columns">
+            <div class="guide-section guide-controls">
+              <div class="guide-title-row">
+                <span class="guide-icon icon-cyan" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2.5" y="6" width="19" height="12" rx="2.5" />
+                    <path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7.5 14h9" />
+                  </svg>
+                </span>
+                <h3>Keyboard Controls</h3>
+              </div>
+              <ul class="controls-list">
+                <li><span>Move Adventurer</span><span class="key-group"><kbd>Arrow Keys</kbd> / <kbd>WASD</kbd></span></li>
+                <li><span>Sneak (Silent &amp; Slow)</span><kbd>Shift</kbd></li>
+                <li><span>Quick Dash</span><kbd>Space</kbd></li>
+                <li><span>Pause Game</span><kbd>P</kbd></li>
+                <li><span>Restart Level</span><kbd>R</kbd></li>
+              </ul>
+              <p class="mobile-controls-note">
+                <strong>Mobile:</strong> Drag the virtual joystick to move and tap <strong>Sneak</strong> or <strong>Dash</strong>.
+              </p>
+            </div>
+
+            <div class="guide-tactics">
+              <div class="guide-section guide-relics">
+                <div class="guide-title-row">
+                  <span class="guide-icon icon-teal" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round">
+                      <polygon points="12 2 19 8.5 16 21 8 21 5 8.5" />
+                      <path d="M5 8.5h14M12 2v19" />
+                    </svg>
+                  </span>
+                  <h3>Collecting Relics</h3>
+                </div>
+                <p>
+                  Walk into glowing relics (<strong>+100</strong> to <strong>+400</strong> gold) to fill the chamber quota.
+                  Clearing a level while the Wyrm stays asleep awards a <strong>Stealth Gold Bonus</strong>.
+                </p>
+              </div>
+
+              <div class="guide-section guide-dragon">
+                <div class="guide-title-row">
+                  <span class="guide-icon icon-ember" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M2 12s3.8-6 10-6 10 6 10 6-3.8 6-10 6-10-6-10-6Z" />
+                      <circle cx="12" cy="12" r="2.7" fill="currentColor" stroke="none" />
+                    </svg>
+                  </span>
+                  <h3>Avoiding the Dragon</h3>
+                </div>
+                <p>
+                  Watch the dragon's dashed listening ring and wake meter. Hold <kbd>Shift</kbd> over bone piles and puddles to silence footsteps,
+                  stay calm when amber eyes stir, hide behind rock pillars from fireballs, and <kbd>Space</kbd> dash out of danger.
+                </p>
+              </div>
+            </div>
           </div>
 
-          <button id="btn-start" class="primary-btn" type="button">Enter the Cave</button>
+          <!-- All 5 Levels -->
+          <div class="guide-section guide-levels">
+            <div class="guide-title-row">
+              <span class="guide-icon icon-gold" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 19h16M5 15l3-8 4 4 4-6 3 10" />
+                </svg>
+              </span>
+              <h3>Chamber Objectives (Levels 1&ndash;5)</h3>
+            </div>
+            <div class="levels-guide-grid">
+              <div class="level-guide-item">
+                <span class="lvl-badge">1</span>
+                <div>
+                  <strong>The Whispering Hollow</strong>
+                  <span>Claim 4 relics, learn bone &amp; puddle traps, and sneak past the sleeping Wyrm.</span>
+                </div>
+              </div>
+              <div class="level-guide-item">
+                <span class="lvl-badge">2</span>
+                <div>
+                  <strong>The Crystal Abyss</strong>
+                  <span>Gather 5 relics across crystal ridges while dodging 3 patrolling sentinels &amp; dragonfire.</span>
+                </div>
+              </div>
+              <div class="level-guide-item">
+                <span class="lvl-badge">3</span>
+                <div>
+                  <strong>The Hoard Sanctum</strong>
+                  <span>Steal 5 guarded treasure relics close to the Wyrm's claws without waking it.</span>
+                </div>
+              </div>
+              <div class="level-guide-item">
+                <span class="lvl-badge">4</span>
+                <div>
+                  <strong>Dragon's Shadow</strong>
+                  <span>Navigate walled obsidian corridors, evade 4 shadow sentinels, and collect 6 relics.</span>
+                </div>
+              </div>
+              <div class="level-guide-item level-guide-final">
+                <span class="lvl-badge">5</span>
+                <div>
+                  <strong>Inferno Chamber</strong>
+                  <span>Slip past 5 inferno sentinels, seize all 6 final relics, and escape to win!</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="btn-row instructions-footer">
+            <button id="btn-instructions-back" class="primary-btn" type="button">Back to Menu</button>
+          </div>
         </div>
       </section>
 
