@@ -116,6 +116,54 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.dash-pill {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  min-width: 96px;
+  padding: 5px 9px;
+}
+
+.dash-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.dash-state {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-pill.ready {
+  border-color: rgba(123, 232, 255, 0.45);
+  background: rgba(123, 232, 255, 0.08);
+}
+
+.dash-pill.ready .dash-state {
+  color: #8cf0ff;
+}
+
+.dash-bar-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+
+.dash-bar-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #46e0c2, #7be8ff);
+  transition: width 60ms linear;
+}
+
 .hud-score-card {
   display: flex;
   align-items: center;
@@ -344,10 +392,48 @@ body {
   color: #bdf7ea;
 }
 
-.icon-btn.sound-btn.muted {
+.icon-btn.sound-btn.muted,
+.icon-btn.music-btn.muted {
   border-color: rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.05);
   color: var(--text-muted);
+}
+
+.audio-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.icon-btn.music-btn {
+  border-color: rgba(197, 139, 255, 0.45);
+  background: rgba(197, 139, 255, 0.12);
+  color: #e6d0ff;
+}
+
+.volume-control {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+}
+
+.volume-control .vol-label {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+#volume-slider {
+  width: 66px;
+  height: 4px;
+  cursor: pointer;
+  accent-color: var(--gold);
 }
 
 /* Canvas Stage */

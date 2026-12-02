@@ -4,6 +4,8 @@
   const WIDTH = 960;
   const HEIGHT = 600;
   const WALL_MARGIN = 34;
+  const DASH_DURATION = 0.2;
+  const DASH_COOLDOWN = 1.35;
 
   // DOM Elements
   const canvas = document.getElementById("gameCanvas");
@@ -15,6 +17,9 @@
   const hudScore = document.getElementById("hud-score");
   const hudScoreDelta = document.getElementById("hud-score-delta");
   const hudTimer = document.getElementById("hud-timer");
+  const hudDashPill = document.getElementById("hud-dash-pill");
+  const hudDashState = document.getElementById("hud-dash-state");
+  const hudDashFill = document.getElementById("hud-dash-fill");
   const hudDragonState = document.getElementById("hud-dragon-state");
   const hudWakeFill = document.getElementById("hud-wake-fill");
   const hudHint = document.getElementById("hud-hint");
@@ -1139,6 +1144,8 @@
       dashCooldown: 0,
       dashDirX: 1,
       dashDirY: 0,
+      dashTrail: [],
+      dashTrailTimer: 0,
       sneaking: false,
       moving: false,
     };
@@ -1312,12 +1319,16 @@
 
     p.dashDirX = dx / len;
     p.dashDirY = dy / len;
-    p.dashTimer = 0.18;
-    p.dashCooldown = 1.35;
+    p.dashTimer = DASH_DURATION;
+    p.dashCooldown = DASH_COOLDOWN;
+    p.dashTrail.push({ x: p.x, y: p.y, angle: p.angle, life: 0.24, maxLife: 0.24 });
+    p.dashTrailTimer = 0.022;
 
     sfx.playDash();
     emitNoiseRing(p.x, p.y, 130, "rgba(255, 195, 110, 0.55)", 14);
-    spawnParticles(p.x, p.y, "#9be8ff", 10, 80);
+    spawnParticles(p.x, p.y, "#7be8ff", 9, 95, "sparkle");
+    spawnParticles(p.x, p.y, "#ffe08a", 6, 70, "dot");
+    updateHud();
   }
 
   // ---------------------------------------------------------------------------
@@ -1690,6 +1701,19 @@
     }
     hudTimer.textContent = formatTime(state.elapsedTime);
 
+    const p = state.player;
+    if (p && hudDashState && hudDashFill && hudDashPill) {
+      const ready = p.dashCooldown <= 0 && p.dashTimer <= 0;
+      const pct = p.dashTimer > 0
+        ? 0
+        : p.dashCooldown > 0
+          ? Math.max(0, Math.min(100, (1 - p.dashCooldown / DASH_COOLDOWN) * 100))
+          : 100;
+      hudDashFill.style.width = `${Math.round(pct)}%`;
+      hudDashPill.classList.toggle("ready", ready);
+      hudDashState.textContent = p.dashTimer > 0 ? "DASH!" : ready ? "READY" : `${p.dashCooldown.toFixed(1)}s`;
+    }
+
     const d = state.dragon;
     if (!d) return;
     const wakePct = Math.round(d.wake);
@@ -1838,9 +1862,11 @@
     let moveDY = 0;
     if (p.dashTimer > 0) {
       const dashStep = Math.min(dt, p.dashTimer);
+      const progress = 1 - p.dashTimer / DASH_DURATION;
+      const dashSpeed = 510 * (0.45 + 0.72 * (1 - progress));
       p.dashTimer = Math.max(0, p.dashTimer - dt);
-      moveDX = p.dashDirX * 440 * dashStep;
-      moveDY = p.dashDirY * 440 * dashStep;
+      moveDX = p.dashDirX * dashSpeed * dashStep;
+      moveDY = p.dashDirY * dashSpeed * dashStep;
       p.angle = Math.atan2(p.dashDirY, p.dashDirX);
     } else if (move.x !== 0 || move.y !== 0) {
       const speed = p.sneaking ? 102 : 196;
@@ -1850,6 +1876,29 @@
     }
 
     movePlayerWithCollisions(p, moveDX, moveDY);
+
+    // Update smooth dash trail & glowing dash particles along actual resolved movement
+    for (let i = p.dashTrail.length - 1; i >= 0; i--) {
+      p.dashTrail[i].life -= dt;
+      if (p.dashTrail[i].life <= 0) p.dashTrail.splice(i, 1);
+    }
+    if (p.dashTimer > 0) {
+      p.dashTrailTimer -= dt;
+      if (p.dashTrailTimer <= 0) {
+        p.dashTrailTimer = 0.022;
+        if (Math.hypot(p.x - prevPX, p.y - prevPY) > 2) {
+          p.dashTrail.push({ x: p.x, y: p.y, angle: p.angle, life: 0.24, maxLife: 0.24 });
+        }
+        spawnParticles(
+          p.x - p.dashDirX * 8,
+          p.y - p.dashDirY * 8,
+          Math.random() > 0.35 ? "#7be8ff" : "#ffe08a",
+          2,
+          55,
+          Math.random() > 0.4 ? "sparkle" : "dot"
+        );
+      }
+    }
 
     // Prevent overlapping dragon body directly; push gently outward & spike wakefulness
     const dxDragon = p.x - d.x;
@@ -2217,7 +2266,8 @@
     // 9b. Autonomous Moving Cave Hazards
     drawHazards();
 
-    // 10. Player Explorer
+    // 10. Player Dash Trail & Adventurer
+    drawPlayerDashTrail();
     drawPlayer();
 
     // 11. Fireballs & Particles
@@ -3043,19 +3093,85 @@
     }
   }
 
+  function drawPlayerDashTrail() {
+    const p = state.player;
+    if (!p || p.dashTrail.length === 0) return;
+
+    ctx.save();
+    // Glowing cyan speed ribbon connecting trail nodes up to player
+    if (p.dashTrail.length >= 1) {
+      for (let i = 0; i < p.dashTrail.length; i++) {
+        const cur = p.dashTrail[i];
+        const next = i + 1 < p.dashTrail.length ? p.dashTrail[i + 1] : p;
+        const alpha = Math.max(0, cur.life / cur.maxLife);
+        ctx.strokeStyle = `rgba(123, 232, 255, ${alpha * 0.45})`;
+        ctx.lineWidth = Math.max(2, p.r * 1.15 * alpha);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(cur.x, cur.y);
+        ctx.lineTo(next.x, next.y);
+        ctx.stroke();
+      }
+    }
+
+    // Fading translucent silhouette ghosts behind the player
+    for (const ghost of p.dashTrail) {
+      const alpha = Math.max(0, ghost.life / ghost.maxLife);
+      ctx.save();
+      ctx.translate(ghost.x, ghost.y);
+      ctx.rotate(ghost.angle);
+      ctx.globalAlpha = alpha * 0.42;
+
+      const ghostGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, p.r * 1.35);
+      ghostGrad.addColorStop(0, "rgba(123, 232, 255, 0.75)");
+      ghostGrad.addColorStop(1, "rgba(70, 224, 194, 0)");
+      ctx.fillStyle = ghostGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.r * 1.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#5ec8f2";
+      ctx.beginPath();
+      ctx.ellipse(-2, 0, p.r * 0.9, p.r * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
   function drawPlayer() {
     const p = state.player;
+    const isDashing = p.dashTimer > 0;
+    const dashProgress = isDashing ? 1 - p.dashTimer / DASH_DURATION : 0;
+    const dashStretch = isDashing ? Math.sin(dashProgress * Math.PI) : 0;
     const stride = p.moving ? Math.sin(state.time * (p.sneaking ? 9 : 15)) : 0;
     const sway = p.moving ? Math.cos(state.time * (p.sneaking ? 9 : 15)) * 1.4 : Math.sin(state.time * 2.2) * 0.5;
-    const cloakMain = p.sneaking ? "#215c59" : "#2f4e82";
-    const cloakDark = p.sneaking ? "#143d3b" : "#1c2f52";
-    const cloakTrim = p.sneaking ? "#69e0cb" : "#e3b354";
+    const cloakMain = isDashing ? "#2e7a9e" : p.sneaking ? "#215c59" : "#2f4e82";
+    const cloakDark = isDashing ? "#174863" : p.sneaking ? "#143d3b" : "#1c2f52";
+    const cloakTrim = isDashing ? "#8cf0ff" : p.sneaking ? "#69e0cb" : "#e3b354";
 
     ctx.save();
     ctx.translate(p.x, p.y);
 
+    // Subtle on-canvas dash cooldown ring while recharging
+    if (p.dashCooldown > 0 && !isDashing) {
+      const readyFrac = Math.max(0, Math.min(1, 1 - p.dashCooldown / DASH_COOLDOWN));
+      ctx.save();
+      ctx.strokeStyle = "rgba(123, 232, 255, 0.18)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.r + 7, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(123, 232, 255, 0.75)";
+      ctx.beginPath();
+      ctx.arc(0, 0, p.r + 7, -Math.PI / 2, -Math.PI / 2 + readyFrac * Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Sneak cloak aura
-    if (p.sneaking) {
+    if (p.sneaking && !isDashing) {
       ctx.strokeStyle = "rgba(70, 224, 194, 0.52)";
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 4]);
@@ -3066,14 +3182,26 @@
     }
 
     ctx.rotate(p.angle);
+    if (isDashing) {
+      ctx.scale(1 + dashStretch * 0.24, 1 - dashStretch * 0.14);
+    }
 
-    // Dash wind trail
-    if (p.dashTimer > 0) {
-      ctx.strokeStyle = "rgba(155, 232, 255, 0.5)";
+    // Dash wind trail & glowing burst aura
+    if (isDashing) {
+      const aura = ctx.createRadialGradient(0, 0, 2, 0, 0, p.r * 1.9);
+      aura.addColorStop(0, "rgba(140, 240, 255, 0.45)");
+      aura.addColorStop(1, "rgba(140, 240, 255, 0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.r * 1.9, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(155, 232, 255, 0.75)";
       ctx.lineWidth = 2;
-      for (const wy of [-6, 0, 6]) {
+      ctx.lineCap = "round";
+      for (const [wy, len] of [[-7, 16], [0, 22], [7, 16]]) {
         ctx.beginPath();
-        ctx.moveTo(-p.r - 12, wy);
+        ctx.moveTo(-p.r - len, wy);
         ctx.lineTo(-p.r + 2, wy);
         ctx.stroke();
       }
@@ -3527,6 +3655,16 @@
     ctx.beginPath();
     ctx.arc(lx, ly, 125 + flicker * 1.4, 0, Math.PI * 2);
     ctx.fill();
+
+    if (p.dashTimer > 0) {
+      const dashLight = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, 78);
+      dashLight.addColorStop(0, "rgba(123, 232, 255, 0.24)");
+      dashLight.addColorStop(1, "rgba(123, 232, 255, 0)");
+      ctx.fillStyle = dashLight;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 78, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Realistic glowing crystal pools cast onto nearby stone
     for (const cry of state.level.crystals) {
