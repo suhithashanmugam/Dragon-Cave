@@ -1868,9 +1868,45 @@
     ctx.restore();
   }
 
+  function drawCrystalSparkles(cx, cy, color, orbitRadius, seed, count = 4) {
+    for (let i = 0; i < count; i++) {
+      const phase = state.time * 1.45 + seed + i * ((Math.PI * 2) / count);
+      const twinkle = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(state.time * 4.2 + seed + i * 1.9), 2);
+      const rx = cx + Math.cos(phase) * (orbitRadius + Math.sin(phase * 1.7) * 3.5);
+      const ry = cy + Math.sin(phase * 0.9) * (orbitRadius * 0.72) - ((state.time * 10 + i * 7) % 10);
+      const arm = (2.6 + (i % 2) * 1.2) * twinkle;
+
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.globalAlpha = 0.25 + twinkle * 0.7;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.moveTo(0, -arm);
+      ctx.lineTo(arm * 0.28, -arm * 0.28);
+      ctx.lineTo(arm, 0);
+      ctx.lineTo(arm * 0.28, arm * 0.28);
+      ctx.lineTo(0, arm);
+      ctx.lineTo(-arm * 0.28, arm * 0.28);
+      ctx.lineTo(-arm, 0);
+      ctx.lineTo(-arm * 0.28, -arm * 0.28);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(0.8, arm * 0.32), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   function drawCrystal(cry) {
     const isL1 = state.levelIndex === 0;
-    const pulse = 0.84 + 0.16 * Math.sin(state.time * 2.4 + cry.x * 0.05 + cry.y * 0.03);
+    const seed = cry.x * 0.07 + cry.y * 0.05;
+    const floatY = Math.sin(state.time * 2.1 + seed) * 3.4;
+    const tilt = Math.sin(state.time * 1.35 + seed) * 0.055;
+    const pulse = 0.84 + 0.16 * Math.sin(state.time * 2.5 + seed);
+    const shimmer = 0.35 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(state.time * 2.0 + seed), 2);
     const shards = isL1
       ? [
         { ang: -0.42, ox: -cry.size * 0.35, oy: 2, scale: 0.68 },
@@ -1885,16 +1921,27 @@
     ctx.save();
     ctx.translate(cry.x, cry.y);
 
-    // Dual-layer crystal bloom
-    const glowRadius = cry.size * (isL1 ? 3.2 : 2.8) * pulse;
-    const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, glowRadius);
-    glow.addColorStop(0, `${cry.color}99`);
-    glow.addColorStop(0.45, `${cry.color}33`);
+    // Subtle ground shadow reacting to crystal float height
+    const shadowScale = 1 - floatY / 16;
+    ctx.fillStyle = "rgba(0, 0, 0, 0.36)";
+    ctx.beginPath();
+    ctx.ellipse(0, cry.size * 0.72, cry.size * 0.58 * shadowScale, cry.size * 0.22 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dual-layer pulsing crystal bloom
+    const glowRadius = cry.size * (isL1 ? 3.25 : 2.95) * pulse;
+    const glow = ctx.createRadialGradient(0, floatY, 1, 0, floatY, glowRadius);
+    glow.addColorStop(0, `${cry.color}aa`);
+    glow.addColorStop(0.45, `${cry.color}3b`);
     glow.addColorStop(1, `${cry.color}00`);
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(0, 0, glowRadius, 0, Math.PI * 2);
+    ctx.arc(0, floatY, glowRadius, 0, Math.PI * 2);
     ctx.fill();
+
+    ctx.save();
+    ctx.translate(0, floatY);
+    ctx.rotate(tilt);
 
     for (const sh of shards) {
       ctx.save();
@@ -1902,7 +1949,7 @@
       ctx.rotate(sh.ang);
       const s = cry.size * sh.scale;
       ctx.fillStyle = cry.color;
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.58)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, -s);
@@ -1913,51 +1960,69 @@
       ctx.fill();
       ctx.stroke();
 
-      // Inner crystal specular facet
-      ctx.fillStyle = "rgba(255, 255, 255, 0.48)";
+      // Animated inner crystal specular facet
+      ctx.fillStyle = `rgba(255, 255, 255, ${shimmer})`;
       ctx.beginPath();
-      ctx.moveTo(0, -s * 0.78);
-      ctx.lineTo(s * 0.18, -s * 0.15);
-      ctx.lineTo(0, s * 0.15);
+      ctx.moveTo(0, -s * 0.82);
+      ctx.lineTo(s * 0.2, -s * 0.14);
+      ctx.lineTo(0, s * 0.18);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
     }
 
     ctx.restore();
+
+    // Orbiting twinkle sparkles around each crystal
+    drawCrystalSparkles(0, floatY - 2, cry.color, cry.size * 1.28, seed, 4);
+
+    ctx.restore();
   }
 
   function drawGem(gem) {
     const isL1 = state.levelIndex === 0;
-    const bob = Math.sin(state.time * 3.2 + gem.bobOffset) * 3.5;
-    ctx.save();
-    ctx.translate(gem.x, gem.y + bob);
+    const bob = Math.sin(state.time * 3.0 + gem.bobOffset) * 4.2;
+    const pulse = 0.86 + 0.14 * Math.sin(state.time * 3.8 + gem.bobOffset);
+    const shimmer = 0.45 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(state.time * 2.6 + gem.bobOffset), 2);
 
-    const glowRadius = isL1 ? 28 + Math.sin(state.time * 4 + gem.bobOffset) * 3 : 24;
+    ctx.save();
+    ctx.translate(gem.x, gem.y);
+
+    // Subtle shadow beneath floating relic
+    const shadowScale = 1 - bob / 18;
+    ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+    ctx.beginPath();
+    ctx.ellipse(0, 13, 8 * shadowScale, 3.2 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(0, bob);
+
+    const glowRadius = (isL1 ? 29 : 26) * pulse;
     const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, glowRadius);
-    glow.addColorStop(0, `${gem.color}aa`);
+    glow.addColorStop(0, `${gem.color}bb`);
+    glow.addColorStop(0.5, `${gem.color}44`);
     glow.addColorStop(1, `${gem.color}00`);
     ctx.fillStyle = glow;
     ctx.beginPath();
     ctx.arc(0, 0, glowRadius, 0, Math.PI * 2);
     ctx.fill();
 
-    if (isL1) {
-      // Subtle rotating relic aura rays
-      ctx.save();
-      ctx.rotate(state.time * 0.9 + gem.bobOffset);
-      ctx.strokeStyle = `${gem.color}66`;
-      ctx.lineWidth = 1.2;
-      for (let i = 0; i < 4; i++) {
-        const a = (i * Math.PI) / 2;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * 12, Math.sin(a) * 12);
-        ctx.lineTo(Math.cos(a) * 17, Math.sin(a) * 17);
-        ctx.stroke();
-      }
-      ctx.restore();
+    // Gentle rotating aura rays across all levels
+    ctx.save();
+    ctx.rotate(state.time * 0.95 + gem.bobOffset);
+    ctx.strokeStyle = `${gem.color}77`;
+    ctx.lineWidth = 1.25;
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 11.5, Math.sin(a) * 11.5);
+      ctx.lineTo(Math.cos(a) * 16.5, Math.sin(a) * 16.5);
+      ctx.stroke();
+    }
+    ctx.restore();
 
-      // Golden relic bezel prongs behind gem
+    if (isL1) {
+      // Golden relic bezel ring behind gem in Level 1
       ctx.strokeStyle = "#f0b95b";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1978,15 +2043,18 @@
     ctx.fill();
     ctx.stroke();
 
-    // Inner specular glint
-    ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
+    // Animated inner specular glint
+    ctx.fillStyle = `rgba(255, 255, 255, ${shimmer})`;
     ctx.beginPath();
-    ctx.moveTo(0, -7);
-    ctx.lineTo(4, -1);
-    ctx.lineTo(0, 1);
-    ctx.lineTo(-4, -1);
+    ctx.moveTo(0, -7.5);
+    ctx.lineTo(4.2, -1);
+    ctx.lineTo(0, 1.4);
+    ctx.lineTo(-4.2, -1);
     ctx.closePath();
     ctx.fill();
+
+    // Orbiting twinkle sparkles around collectible relic crystals
+    drawCrystalSparkles(0, 0, gem.color, 17, gem.bobOffset, 4);
 
     ctx.restore();
   }
