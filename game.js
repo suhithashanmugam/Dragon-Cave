@@ -543,7 +543,7 @@
         y: 300,
         radius: 60,
         listenRadius: 235,
-        stirPeriod: 7.8,
+        stirPeriod: 8.2,
         stirDuration: 2.8,
         facing: Math.PI,
       },
@@ -562,7 +562,6 @@
       noiseTraps: [
         { x: 180, y: 215, r: 27, kind: "puddle" },
         { x: 345, y: 300, r: 30, kind: "bones" },
-        { x: 510, y: 150, r: 28, kind: "puddle" },
         { x: 510, y: 450, r: 28, kind: "bones" },
         { x: 790, y: 115, r: 28, kind: "puddle" },
         { x: 790, y: 485, r: 28, kind: "bones" },
@@ -581,21 +580,20 @@
         { x: 892, y: 120, color: "#46e0c2", size: 14 },
       ],
       hazards: [
-        { ax: 185, ay: 115, bx: 185, by: 485, r: 14, speed: 1.05, phase: 0.0 },
-        { ax: 325, ay: 95, bx: 645, by: 95, r: 14, speed: 1.15, phase: 1.4 },
-        { ax: 805, ay: 135, bx: 805, by: 465, r: 14, speed: 1.1, phase: 2.8 },
+        { ax: 185, ay: 115, bx: 185, by: 485, r: 14, speed: 0.98, phase: 0.0 },
+        { ax: 805, ay: 135, bx: 805, by: 465, r: 14, speed: 1.05, phase: 2.2 },
       ],
     },
     {
       name: "The Hoard Sanctum",
-      hint: "Final Chamber! The deepest hoard rests beside the Wyrm's claws. Tread like shadow.",
+      hint: "Three vault sentinels guard the inner hoard. Use cover and sneak past the Wyrm.",
       playerStart: { x: 96, y: 96 },
       dragon: {
         x: 485,
         y: 305,
         radius: 64,
-        listenRadius: 255,
-        stirPeriod: 6.4,
+        listenRadius: 250,
+        stirPeriod: 7.0,
         stirDuration: 3.0,
         facing: -Math.PI * 0.72,
       },
@@ -631,6 +629,11 @@
         { x: 896, y: 310, color: "#c58bff", size: 17 },
         { x: 70, y: 330, color: "#78a6ff", size: 14 },
       ],
+      hazards: [
+        { ax: 155, ay: 220, bx: 155, by: 380, r: 14, speed: 1.12, phase: 0.3 },
+        { ax: 325, ay: 78, bx: 665, by: 78, r: 14, speed: 1.18, phase: 1.5 },
+        { ax: 785, ay: 235, bx: 785, by: 435, r: 14, speed: 1.16, phase: 2.6 },
+      ],
     },
     {
       name: "Dragon's Shadow",
@@ -641,7 +644,7 @@
         y: 300,
         radius: 66,
         listenRadius: 265,
-        stirPeriod: 5.8,
+        stirPeriod: 6.0,
         stirDuration: 3.1,
         facing: Math.PI * 0.75,
       },
@@ -685,10 +688,10 @@
         { x: 896, y: 405, color: "#78a6ff", size: 16 },
       ],
       hazards: [
-        { ax: 135, ay: 145, bx: 135, by: 455, r: 14, speed: 1.32, phase: 0.0 },
-        { ax: 345, ay: 92, bx: 615, by: 92, r: 14, speed: 1.42, phase: 1.1 },
-        { ax: 345, ay: 508, bx: 615, by: 508, r: 14, speed: 1.42, phase: 2.7 },
-        { ax: 825, ay: 145, bx: 825, by: 455, r: 14, speed: 1.36, phase: 0.8 },
+        { ax: 135, ay: 145, bx: 135, by: 455, r: 14, speed: 1.26, phase: 0.0 },
+        { ax: 345, ay: 92, bx: 615, by: 92, r: 14, speed: 1.34, phase: 1.1 },
+        { ax: 345, ay: 508, bx: 615, by: 508, r: 14, speed: 1.34, phase: 2.7 },
+        { ax: 825, ay: 145, bx: 825, by: 455, r: 14, speed: 1.3, phase: 0.8 },
       ],
     },
     {
@@ -699,7 +702,7 @@
         x: 485,
         y: 300,
         radius: 68,
-        listenRadius: 275,
+        listenRadius: 280,
         stirPeriod: 5.0,
         stirDuration: 3.2,
         facing: Math.PI,
@@ -1178,6 +1181,9 @@
     if (document.body && document.body.classList) {
       document.body.classList.toggle("is-playing", state.mode === "playing");
     }
+    const canPauseOrRestart = state.mode === "playing" || state.mode === "paused";
+    if (btnPause) btnPause.disabled = !canPauseOrRestart;
+    if (btnRestartHud) btnRestartHud.disabled = !canPauseOrRestart;
   }
 
   function showBanner(text, duration = 2.2) {
@@ -1358,6 +1364,7 @@
   function restartCurrentLevel() {
     sfx.ensureContext();
     clearActiveInputs();
+    state.newRecordThisRun = false;
     resetScoreTrackers(state.levelStartScore, state.levelStartRelics);
     state.elapsedTime = state.levelStartTime;
     loadLevel(state.levelIndex);
@@ -1429,6 +1436,10 @@
     }
     input.keys.add(code);
 
+    if (e.repeat && ["Space", "KeyP", "Escape", "KeyR", "KeyM", "KeyH", "Enter"].includes(code)) {
+      return;
+    }
+
     if (code === "Space") {
       if (state.mode === "start") {
         startGame();
@@ -1449,7 +1460,9 @@
     } else if (code === "KeyR") {
       if (state.mode === "playing" || state.mode === "paused") {
         openRestartConfirm();
-      } else if (state.mode === "gameover" || state.mode === "victory") {
+      } else if (state.mode === "gameover") {
+        restartCurrentLevel();
+      } else if (state.mode === "victory") {
         startGame();
       }
     } else if (code === "KeyM") {
@@ -1886,6 +1899,9 @@
     if (btnClearBest) {
       btnClearBest.disabled = state.bestScore <= 0;
     }
+    const canPauseOrRestart = state.mode === "playing" || state.mode === "paused";
+    if (btnPause) btnPause.disabled = !canPauseOrRestart;
+    if (btnRestartHud) btnRestartHud.disabled = !canPauseOrRestart;
     hudTimer.textContent = formatTime(state.elapsedTime);
 
     const p = state.player;
@@ -1971,6 +1987,7 @@
     // Victory is only allowed after completing the final level (Level 5)
     const isFinalVictory = Boolean(won && state.levelIndex === LEVELS.length - 1);
     state.mode = isFinalVictory ? "victory" : "gameover";
+    clearActiveInputs();
     sfx.setAudioActive(false, state.levelIndex, true);
     state.displayScore = state.score;
     const finalTime = formatTime(state.elapsedTime);
@@ -2265,22 +2282,23 @@
 
       d.fireCooldown -= dt;
       if (d.fireCooldown <= 0) {
-        // Launch a burst of 3 dragonfire orbs in a tight fan
+        // Launch a burst of 3 dragonfire orbs in a tight fan scaled smoothly by chamber depth
         sfx.playFire();
         const muzzleX = d.x + Math.cos(d.facing) * (d.r + 6);
         const muzzleY = d.y + Math.sin(d.facing) * (d.r + 6);
+        const fireSpeed = 245 + state.levelIndex * 18;
         for (const offset of [-0.16, 0, 0.16]) {
           const ang = d.facing + offset;
           state.fireballs.push({
             x: muzzleX,
             y: muzzleY,
-            vx: Math.cos(ang) * 285,
-            vy: Math.sin(ang) * 285,
+            vx: Math.cos(ang) * fireSpeed,
+            vy: Math.sin(ang) * fireSpeed,
             r: 8,
             life: 2.6,
           });
         }
-        d.fireCooldown = 1.25;
+        d.fireCooldown = Math.max(0.98, 1.48 - state.levelIndex * 0.11);
       }
 
       // If player stays silent and far behind pillars, dragon eventually calms down
@@ -2389,6 +2407,7 @@
         if (stealthBonus > 0) addScore(stealthBonus);
 
         if (state.levelIndex + 1 < LEVELS.length) {
+          clearActiveInputs();
           sfx.playUnlock();
           sfx.setAudioActive(false);
           state.mode = "levelComplete";

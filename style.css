@@ -418,6 +418,17 @@ body {
   transform: translateY(1px);
 }
 
+.icon-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+  transform: none;
+}
+
+.icon-btn:disabled:hover {
+  background: rgba(240, 185, 91, 0.08);
+  border-color: var(--border-rune);
+}
+
 .icon-btn.restart-btn {
   border-color: rgba(255, 118, 72, 0.5);
   background: rgba(255, 91, 46, 0.16);
