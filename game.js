@@ -11,7 +11,9 @@
 
   const hudLevel = document.getElementById("hud-level");
   const hudGems = document.getElementById("hud-gems");
+  const hudTotalRelics = document.getElementById("hud-total-relics");
   const hudScore = document.getElementById("hud-score");
+  const hudScoreDelta = document.getElementById("hud-score-delta");
   const hudTimer = document.getElementById("hud-timer");
   const hudDragonState = document.getElementById("hud-dragon-state");
   const hudWakeFill = document.getElementById("hud-wake-fill");
@@ -22,9 +24,11 @@
   const overlayLevel = document.getElementById("overlay-level");
   const overlayEnd = document.getElementById("overlay-end");
 
+  const levelBonusBox = document.getElementById("level-bonus-box");
   const levelSummary = document.getElementById("level-summary");
   const endEyebrow = document.getElementById("end-eyebrow");
   const endHeading = document.getElementById("end-heading");
+  const endBonusBox = document.getElementById("end-bonus-box");
   const endSummary = document.getElementById("end-summary");
 
   const btnStart = document.getElementById("btn-start");
@@ -716,6 +720,12 @@
     mode: "start", // "start" | "playing" | "paused" | "levelComplete" | "gameover" | "victory"
     levelIndex: 0,
     score: 0,
+    displayScore: 0,
+    scoreBumpTimer: 0,
+    scoreDeltaTimer: 0,
+    lastScoreDelta: 0,
+    totalRelicsCollected: 0,
+    lastStealthBonus: 0,
     elapsedTime: 0,
     time: 0,
     cameraShake: 0,
@@ -860,6 +870,12 @@
   function startGame() {
     sfx.ensureContext();
     state.score = 0;
+    state.displayScore = 0;
+    state.scoreBumpTimer = 0;
+    state.scoreDeltaTimer = 0;
+    state.lastScoreDelta = 0;
+    state.totalRelicsCollected = 0;
+    state.lastStealthBonus = 0;
     state.elapsedTime = 0;
     loadLevel(0);
     state.mode = "playing";
@@ -1160,12 +1176,73 @@
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   }
 
+  function addScore(points) {
+    if (points <= 0) return;
+    state.score += points;
+    state.lastScoreDelta = state.scoreDeltaTimer > 0 ? state.lastScoreDelta + points : points;
+    state.scoreDeltaTimer = 1.25;
+    state.scoreBumpTimer = 0.24;
+    updateHud();
+  }
+
+  function updateScoreAnimation(dt) {
+    if (state.mode === "paused") return;
+
+    let changed = false;
+    if (state.displayScore < state.score) {
+      const diff = state.score - state.displayScore;
+      const step = Math.max(1, Math.ceil(diff * Math.min(1, dt * 14)));
+      state.displayScore = Math.min(state.score, state.displayScore + step);
+      changed = true;
+    }
+
+    if (state.scoreBumpTimer > 0) {
+      state.scoreBumpTimer = Math.max(0, state.scoreBumpTimer - dt);
+      changed = true;
+    }
+
+    if (state.scoreDeltaTimer > 0) {
+      state.scoreDeltaTimer = Math.max(0, state.scoreDeltaTimer - dt);
+      if (state.scoreDeltaTimer === 0) state.lastScoreDelta = 0;
+      changed = true;
+    }
+
+    if (changed) updateHud();
+  }
+
+  function renderBonusHighlight(boxEl, bonus, dragonState, visible) {
+    if (!boxEl) return;
+    boxEl.classList.toggle("visible", visible);
+    if (!visible) {
+      boxEl.innerHTML = "";
+      return;
+    }
+
+    const reason =
+      dragonState === "sleeping"
+        ? "Unseen Shadow Clear (Wyrm Sleeping)"
+        : dragonState === "stirring"
+          ? "Quiet Escape (Wyrm Stirring)"
+          : "Escaped the Awakened Wyrm";
+    const bonusText = bonus > 0 ? `+${bonus} Bonus Gold` : "+0 Bonus Gold";
+    boxEl.innerHTML = `<span class="bonus-tag">${reason}</span><span class="bonus-amount">${bonusText}</span>`;
+  }
+
   function updateHud() {
     const collected = state.gems.filter((g) => g.collected).length;
     const total = state.gems.length;
     hudLevel.textContent = `${state.levelIndex + 1} / ${LEVELS.length}`;
     hudGems.textContent = `${collected} / ${total}`;
-    hudScore.textContent = `${state.score}`;
+    if (hudTotalRelics) {
+      hudTotalRelics.textContent = `(${state.totalRelicsCollected} total)`;
+    }
+    hudScore.textContent = `${Math.round(state.displayScore)}`;
+    hudScore.classList.toggle("bump", state.scoreBumpTimer > 0);
+    if (hudScoreDelta) {
+      const showDelta = state.scoreDeltaTimer > 0 && state.lastScoreDelta > 0;
+      hudScoreDelta.textContent = showDelta ? `+${state.lastScoreDelta}` : "";
+      hudScoreDelta.classList.toggle("visible", showDelta);
+    }
     hudTimer.textContent = formatTime(state.elapsedTime);
 
     const d = state.dragon;
@@ -1188,18 +1265,26 @@
 
   function endGame(won, reasonText) {
     state.mode = won ? "victory" : "gameover";
+    state.displayScore = state.score;
     const finalTime = formatTime(state.elapsedTime);
     updateHud();
     if (won) {
       sfx.playWin();
       endEyebrow.textContent = "LEGENDARY THIEF";
       endHeading.textContent = "Escaped the Dragon Cave!";
-      endSummary.textContent = `You conquered all ${LEVELS.length} chambers including the Inferno Chamber and escaped with ${state.score} gold in ${finalTime}!`;
+      renderBonusHighlight(
+        endBonusBox,
+        state.lastStealthBonus,
+        state.dragon ? state.dragon.state : "sleeping",
+        true
+      );
+      endSummary.textContent = `You conquered all ${LEVELS.length} chambers with ${state.totalRelicsCollected} relics, earning ${state.score} gold in ${finalTime}!`;
     } else {
       sfx.playDefeat();
       endEyebrow.textContent = "FATE SEALED";
       endHeading.textContent = "Consumed by Dragonfire";
-      endSummary.textContent = `${reasonText} Final Gold: ${state.score} | Time: ${finalTime}.`;
+      renderBonusHighlight(endBonusBox, 0, "awake", false);
+      endSummary.textContent = `${reasonText} Final Gold: ${state.score} (${state.totalRelicsCollected} relics) | Time: ${finalTime}.`;
     }
     showOverlay(overlayEnd);
   }
@@ -1327,8 +1412,8 @@
       if (!gem.collected && Math.hypot(p.x - gem.x, p.y - gem.y) < p.r + 16) {
         gem.collected = true;
         gem.collectAnim = 0.001;
-        state.score += gem.value;
-        updateHud();
+        state.totalRelicsCollected += 1;
+        addScore(gem.value);
         sfx.playGem();
         spawnParticles(gem.x, gem.y, gem.color, 14, 115, "sparkle");
         spawnParticles(gem.x, gem.y, "#fff3b8", 8, 85, "sparkle");
@@ -1539,12 +1624,14 @@
       const ex = state.level.exit;
       if (Math.hypot(p.x - ex.x, p.y - ex.y) < ex.radius + p.r * 0.4) {
         const stealthBonus = d.state === "sleeping" ? 200 : d.state === "stirring" ? 100 : 0;
-        state.score += stealthBonus;
+        state.lastStealthBonus = stealthBonus;
+        if (stealthBonus > 0) addScore(stealthBonus);
 
         if (state.levelIndex + 1 < LEVELS.length) {
           sfx.playUnlock();
           state.mode = "levelComplete";
-          levelSummary.textContent = `Chamber cleared! ${stealthBonus > 0 ? `Stealth Bonus: +${stealthBonus} gold. ` : ""}Total Gold: ${state.score} | Time: ${formatTime(state.elapsedTime)}.`;
+          renderBonusHighlight(levelBonusBox, stealthBonus, d.state, true);
+          levelSummary.textContent = `Chamber ${state.levelIndex + 1} cleared! Total Gold: ${state.score} (${state.totalRelicsCollected} relics) | Time: ${formatTime(state.elapsedTime)}.`;
           showOverlay(overlayLevel);
         } else {
           endGame(true, "");
@@ -3038,6 +3125,7 @@
     lastTime = now;
 
     update(dt);
+    updateScoreAnimation(dt);
     draw();
     requestAnimationFrame(loop);
   }
