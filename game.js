@@ -404,6 +404,89 @@
   ];
 
   // ---------------------------------------------------------------------------
+  // Per-Level Lighting Profiles & Decorative Wall Torches (Levels 1-5)
+  // ---------------------------------------------------------------------------
+  const LEVEL_LIGHTING = [
+    {
+      // Level 1: The Whispering Hollow (cool misty teal & warm lantern)
+      lanternRadius: 430,
+      lanternCore: "rgba(255, 212, 130, 0.14)",
+      midShade: "rgba(7, 12, 22, 0.22)",
+      edgeShade: "rgba(3, 6, 12, 0.62)",
+      dragonColor: "255, 115, 50",
+      torchColor: "255, 165, 72",
+      torches: [
+        { x: 42, y: 455 },
+        { x: 42, y: 120 },
+        { x: 918, y: 165 },
+        { x: 918, y: 480 },
+      ],
+    },
+    {
+      // Level 2: The Crystal Abyss (deep sapphire bioluminescence)
+      lanternRadius: 410,
+      lanternCore: "rgba(180, 225, 255, 0.13)",
+      midShade: "rgba(5, 10, 24, 0.28)",
+      edgeShade: "rgba(2, 5, 16, 0.68)",
+      dragonColor: "255, 95, 45",
+      torchColor: "110, 195, 255",
+      torches: [
+        { x: 42, y: 185 },
+        { x: 42, y: 415 },
+        { x: 918, y: 185 },
+        { x: 918, y: 415 },
+      ],
+    },
+    {
+      // Level 3: The Hoard Sanctum (gilded amber vault glow)
+      lanternRadius: 405,
+      lanternCore: "rgba(255, 200, 100, 0.15)",
+      midShade: "rgba(12, 9, 14, 0.26)",
+      edgeShade: "rgba(6, 4, 9, 0.66)",
+      dragonColor: "255, 130, 45",
+      torchColor: "255, 185, 75",
+      torches: [
+        { x: 160, y: 42 },
+        { x: 640, y: 42 },
+        { x: 310, y: 558 },
+        { x: 785, y: 558 },
+      ],
+    },
+    {
+      // Level 4: Dragon's Shadow (deep violet-obsidian twilight, tighter lantern)
+      lanternRadius: 360,
+      lanternCore: "rgba(220, 185, 255, 0.13)",
+      midShade: "rgba(10, 6, 22, 0.34)",
+      edgeShade: "rgba(3, 2, 10, 0.76)",
+      dragonColor: "215, 75, 195",
+      torchColor: "185, 115, 255",
+      torches: [
+        { x: 42, y: 465 },
+        { x: 480, y: 42 },
+        { x: 480, y: 558 },
+        { x: 918, y: 135 },
+      ],
+    },
+    {
+      // Level 5: Inferno Chamber (volcanic crimson heat & blazing braziers)
+      lanternRadius: 385,
+      lanternCore: "rgba(255, 165, 85, 0.16)",
+      midShade: "rgba(22, 7, 7, 0.28)",
+      edgeShade: "rgba(10, 2, 3, 0.70)",
+      dragonColor: "255, 75, 25",
+      torchColor: "255, 110, 35",
+      torches: [
+        { x: 42, y: 145 },
+        { x: 42, y: 455 },
+        { x: 325, y: 42 },
+        { x: 645, y: 42 },
+        { x: 325, y: 558 },
+        { x: 918, y: 455 },
+      ],
+    },
+  ];
+
+  // ---------------------------------------------------------------------------
   // Pre-rendered Cavern Floor Texture (for fast 60 FPS rendering)
   // ---------------------------------------------------------------------------
   const floorCanvas = document.createElement("canvas");
@@ -1469,7 +1552,8 @@
     // 4. Runic Exit Portal
     drawExitPortal();
 
-    // 5. Interior Cave Walls & Stalagmite Pillars
+    // 5. Dynamic Cave Shadows + Interior Walls & Stalagmite Pillars
+    drawObstacleShadows();
     drawObstacles();
 
     // 6. Glowing Cave Crystals
@@ -1507,8 +1591,9 @@
     drawFireballs();
     drawParticles();
 
-    // 12. Outer Jagged Cavern Walls + Dynamic Lantern Darkness Overlay
+    // 12. Outer Jagged Cavern Walls, Wall Torches & Dynamic Lighting Overlay
     drawCaveBorder();
+    drawWallTorches();
     if (state.levelIndex === 0) {
       drawLevel1Atmosphere();
     } else if (state.levelIndex >= 3) {
@@ -1785,53 +1870,60 @@
 
   function drawCrystal(cry) {
     const isL1 = state.levelIndex === 0;
-    const pulse = isL1 ? 0.82 + 0.18 * Math.sin(state.time * 2.3 + cry.x * 0.05) : 1;
+    const pulse = 0.84 + 0.16 * Math.sin(state.time * 2.4 + cry.x * 0.05 + cry.y * 0.03);
+    const shards = isL1
+      ? [
+        { ang: -0.42, ox: -cry.size * 0.35, oy: 2, scale: 0.68 },
+        { ang: 0.38, ox: cry.size * 0.35, oy: 3, scale: 0.62 },
+        { ang: 0.04, ox: 0, oy: 0, scale: 1.0 },
+      ]
+      : [
+        { ang: -0.28, ox: -cry.size * 0.24, oy: 2, scale: 0.62 },
+        { ang: 0.08, ox: 0, oy: 0, scale: 1.0 },
+      ];
+
     ctx.save();
     ctx.translate(cry.x, cry.y);
-    const glowRadius = cry.size * (isL1 ? 3.1 * pulse : 2.4);
+
+    // Dual-layer crystal bloom
+    const glowRadius = cry.size * (isL1 ? 3.2 : 2.8) * pulse;
     const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, glowRadius);
-    glow.addColorStop(0, isL1 ? `${cry.color}88` : `${cry.color}66`);
+    glow.addColorStop(0, `${cry.color}99`);
+    glow.addColorStop(0.45, `${cry.color}33`);
     glow.addColorStop(1, `${cry.color}00`);
     ctx.fillStyle = glow;
     ctx.beginPath();
     ctx.arc(0, 0, glowRadius, 0, Math.PI * 2);
     ctx.fill();
 
-    if (isL1) {
-      // Multi-shard bioluminescent crystal cluster
-      const shards = [
-        { ang: -0.42, ox: -cry.size * 0.35, oy: 2, scale: 0.68 },
-        { ang: 0.38, ox: cry.size * 0.35, oy: 3, scale: 0.62 },
-        { ang: 0.04, ox: 0, oy: 0, scale: 1.0 },
-      ];
-      for (const sh of shards) {
-        ctx.save();
-        ctx.translate(sh.ox, sh.oy);
-        ctx.rotate(sh.ang);
-        const s = cry.size * sh.scale;
-        ctx.fillStyle = cry.color;
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(0, -s);
-        ctx.lineTo(s * 0.48, -s * 0.1);
-        ctx.lineTo(0, s * 0.65);
-        ctx.lineTo(-s * 0.48, -s * 0.1);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      }
-    } else {
+    for (const sh of shards) {
+      ctx.save();
+      ctx.translate(sh.ox, sh.oy);
+      ctx.rotate(sh.ang);
+      const s = cry.size * sh.scale;
       ctx.fillStyle = cry.color;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(0, -cry.size);
-      ctx.lineTo(cry.size * 0.55, 0);
-      ctx.lineTo(0, cry.size * 0.7);
-      ctx.lineTo(-cry.size * 0.55, 0);
+      ctx.moveTo(0, -s);
+      ctx.lineTo(s * 0.48, -s * 0.1);
+      ctx.lineTo(0, s * 0.65);
+      ctx.lineTo(-s * 0.48, -s * 0.1);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+
+      // Inner crystal specular facet
+      ctx.fillStyle = "rgba(255, 255, 255, 0.48)";
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.78);
+      ctx.lineTo(s * 0.18, -s * 0.15);
+      ctx.lineTo(0, s * 0.15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
+
     ctx.restore();
   }
 
@@ -2566,28 +2658,149 @@
     ctx.restore();
   }
 
+  function drawObstacleShadows() {
+    const p = state.player;
+    ctx.save();
+    ctx.fillStyle = "rgba(0, 0, 0, 0.34)";
+
+    // Cast directional shadows away from the player's lantern
+    for (const w of state.level.walls) {
+      const cx = w.x + w.w * 0.5;
+      const cy = w.y + w.h * 0.5;
+      const dx = cx - p.x;
+      const dy = cy - p.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const ox = (dx / dist) * 10;
+      const oy = (dy / dist) * 10 + 4;
+      roundedRectPath(ctx, w.x + ox, w.y + oy, w.w, w.h, 8);
+      ctx.fill();
+    }
+
+    for (const pil of state.level.pillars) {
+      const dx = pil.x - p.x;
+      const dy = pil.y - p.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const ox = (dx / dist) * 11;
+      const oy = (dy / dist) * 11 + 4;
+      ctx.beginPath();
+      ctx.ellipse(pil.x + ox, pil.y + oy, pil.r * 1.15, pil.r * 1.02, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawWallTorches() {
+    const profile = LEVEL_LIGHTING[state.levelIndex] || LEVEL_LIGHTING[0];
+    ctx.save();
+    profile.torches.forEach((torch, idx) => {
+      const flicker = Math.sin(state.time * 13 + idx * 2.3) * 1.4 + Math.cos(state.time * 7 + idx) * 0.8;
+
+      // Iron wall sconce base
+      ctx.fillStyle = "#2b2019";
+      ctx.strokeStyle = "#5a4232";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(torch.x, torch.y, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Flickering flame tongue
+      ctx.fillStyle = `rgb(${profile.torchColor})`;
+      ctx.beginPath();
+      ctx.ellipse(torch.x + flicker * 0.25, torch.y - 2, 4.2 + flicker * 0.35, 6 + flicker * 0.45, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#fff3b8";
+      ctx.beginPath();
+      ctx.arc(torch.x + flicker * 0.15, torch.y - 1.2, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+
   function drawLightingOverlay() {
     const p = state.player;
     const d = state.dragon;
-    const flicker = Math.sin(state.time * 13) * 4 + Math.cos(state.time * 7) * 3;
+    const profile = LEVEL_LIGHTING[state.levelIndex] || LEVEL_LIGHTING[0];
+    const flicker = Math.sin(state.time * 13) * 5 + Math.cos(state.time * 7) * 3.5;
 
     ctx.save();
-    // Subtle dark vignette that leaves the cavern readable while accentuating the lantern & dragon embers
-    const vignette = ctx.createRadialGradient(p.x, p.y, 70, p.x, p.y, 440 + flicker);
-    vignette.addColorStop(0, "rgba(255, 205, 110, 0.07)");
-    vignette.addColorStop(0.45, "rgba(5, 7, 13, 0.14)");
-    vignette.addColorStop(1, "rgba(4, 5, 10, 0.56)");
+    // 1. Atmospheric cave darkness vignette centered on the player's lantern
+    const vignette = ctx.createRadialGradient(p.x, p.y, 68, p.x, p.y, profile.lanternRadius + flicker);
+    vignette.addColorStop(0, profile.lanternCore);
+    vignette.addColorStop(0.46, profile.midShade);
+    vignette.addColorStop(1, profile.edgeShade);
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-    // Warm dragon ember glow
-    const ember = ctx.createRadialGradient(d.x, d.y, 18, d.x, d.y, d.r * 2.4);
-    ember.addColorStop(0, d.state === "awake" ? "rgba(255, 80, 35, 0.25)" : "rgba(255, 110, 45, 0.12)");
-    ember.addColorStop(1, "rgba(255, 80, 35, 0)");
+    // 2. Additive firelight, crystal floor bloom & lantern light pools
+    ctx.globalCompositeOperation = "lighter";
+
+    // Player lantern halo
+    const lx = p.x + Math.cos(p.angle) * (p.r * 0.9);
+    const ly = p.y + Math.sin(p.angle) * (p.r * 0.9);
+    const lanternPool = ctx.createRadialGradient(lx, ly, 4, lx, ly, 125 + flicker * 1.4);
+    lanternPool.addColorStop(0, "rgba(255, 215, 120, 0.18)");
+    lanternPool.addColorStop(0.5, "rgba(255, 170, 70, 0.07)");
+    lanternPool.addColorStop(1, "rgba(255, 160, 60, 0)");
+    ctx.fillStyle = lanternPool;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 125 + flicker * 1.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Realistic glowing crystal pools cast onto nearby stone
+    for (const cry of state.level.crystals) {
+      const pulse = 0.85 + 0.15 * Math.sin(state.time * 2.4 + cry.x * 0.05);
+      const rad = cry.size * 5.2 * pulse;
+      const cryLight = ctx.createRadialGradient(cry.x, cry.y, 2, cry.x, cry.y, rad);
+      cryLight.addColorStop(0, `${cry.color}44`);
+      cryLight.addColorStop(0.5, `${cry.color}18`);
+      cryLight.addColorStop(1, `${cry.color}00`);
+      ctx.fillStyle = cryLight;
+      ctx.beginPath();
+      ctx.arc(cry.x, cry.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Wall torch / brazier firelight pools
+    profile.torches.forEach((torch, idx) => {
+      const tf = Math.sin(state.time * 11 + idx * 1.9) * 8 + Math.cos(state.time * 6.5 + idx) * 5;
+      const rad = 110 + tf;
+      const torchLight = ctx.createRadialGradient(torch.x, torch.y, 4, torch.x, torch.y, rad);
+      torchLight.addColorStop(0, `rgba(${profile.torchColor}, 0.22)`);
+      torchLight.addColorStop(0.45, `rgba(${profile.torchColor}, 0.09)`);
+      torchLight.addColorStop(1, `rgba(${profile.torchColor}, 0)`);
+      ctx.fillStyle = torchLight;
+      ctx.beginPath();
+      ctx.arc(torch.x, torch.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Dragon breathing ember / firelight aura
+    const wakeFactor = d.wakeProgress ?? (d.state === "awake" ? 1 : 0.15);
+    const breathPulse = 0.5 + 0.5 * Math.sin(d.breathPhase ?? state.time * 1.7);
+    const emberRad = d.r * (2.5 + wakeFactor * 0.7 + breathPulse * 0.25);
+    const emberAlpha = 0.14 + wakeFactor * 0.22 + breathPulse * 0.06;
+    const ember = ctx.createRadialGradient(d.x, d.y, 16, d.x, d.y, emberRad);
+    ember.addColorStop(0, `rgba(${profile.dragonColor}, ${emberAlpha})`);
+    ember.addColorStop(0.55, `rgba(${profile.dragonColor}, ${emberAlpha * 0.4})`);
+    ember.addColorStop(1, `rgba(${profile.dragonColor}, 0)`);
     ctx.fillStyle = ember;
     ctx.beginPath();
-    ctx.arc(d.x, d.y, d.r * 2.4, 0, Math.PI * 2);
+    ctx.arc(d.x, d.y, emberRad, 0, Math.PI * 2);
     ctx.fill();
+
+    // Moving fireball light pools
+    for (const fb of state.fireballs) {
+      const fbLight = ctx.createRadialGradient(fb.x, fb.y, 2, fb.x, fb.y, fb.r * 5.5);
+      fbLight.addColorStop(0, "rgba(255, 190, 85, 0.34)");
+      fbLight.addColorStop(1, "rgba(255, 70, 20, 0)");
+      ctx.fillStyle = fbLight;
+      ctx.beginPath();
+      ctx.arc(fb.x, fb.y, fb.r * 5.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.restore();
   }
 
