@@ -726,6 +726,7 @@
     hazards: [],
     fireballs: [],
     particles: [],
+    floatingTexts: [],
     noiseRings: [],
     zzzTimers: 0,
     ambientDust: [],
@@ -830,7 +831,12 @@
       }),
     };
 
-    state.gems = def.gems.map((g) => ({ ...g, collected: false, bobOffset: Math.random() * Math.PI * 2 }));
+    state.gems = def.gems.map((g) => ({
+      ...g,
+      collected: false,
+      collectAnim: 0,
+      bobOffset: Math.random() * Math.PI * 2,
+    }));
     state.hazards = (def.hazards || []).map((h) => {
       const u = 0.5 - 0.5 * Math.cos(h.phase);
       return {
@@ -842,6 +848,7 @@
     });
     state.fireballs = [];
     state.particles = [];
+    state.floatingTexts = [];
     state.noiseRings = [];
     state.cameraShake = 0;
 
@@ -1020,21 +1027,35 @@
     }
   }
 
-  function spawnParticles(x, y, color, count = 8, speed = 60) {
+  function spawnParticles(x, y, color, count = 8, speed = 60, shape = "dot") {
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = (0.3 + Math.random() * 0.8) * speed;
+      const life = shape === "sparkle" ? 0.45 + Math.random() * 0.45 : 0.35 + Math.random() * 0.45;
       state.particles.push({
         x,
         y,
         vx: Math.cos(a) * spd,
         vy: Math.sin(a) * spd,
-        life: 0.35 + Math.random() * 0.45,
-        maxLife: 0.8,
-        size: 1.8 + Math.random() * 2.5,
+        life,
+        maxLife: life,
+        size: shape === "sparkle" ? 3.2 + Math.random() * 2.6 : 1.8 + Math.random() * 2.5,
         color,
+        shape,
+        spin: Math.random() * Math.PI,
       });
     }
+  }
+
+  function spawnFloatingText(x, y, text, color = "#ffd989") {
+    state.floatingTexts.push({
+      x,
+      y,
+      text,
+      color,
+      life: 0.95,
+      maxLife: 0.95,
+    });
   }
 
   function resolveCircleCollisions(entity) {
@@ -1299,11 +1320,19 @@
 
     // 3. Collect Relics
     for (const gem of state.gems) {
+      if (gem.collected && gem.collectAnim < 1) {
+        gem.collectAnim = Math.min(1, gem.collectAnim + dt * 3.0);
+      }
+
       if (!gem.collected && Math.hypot(p.x - gem.x, p.y - gem.y) < p.r + 16) {
         gem.collected = true;
+        gem.collectAnim = 0.001;
         state.score += gem.value;
+        updateHud();
         sfx.playGem();
-        spawnParticles(gem.x, gem.y, gem.color, 16, 95);
+        spawnParticles(gem.x, gem.y, gem.color, 14, 115, "sparkle");
+        spawnParticles(gem.x, gem.y, "#fff3b8", 8, 85, "sparkle");
+        spawnFloatingText(gem.x, gem.y - 14, `+${gem.value} Points`, gem.color);
 
         const remaining = state.gems.filter((g) => !g.collected).length;
         if (remaining === 0) {
@@ -1488,8 +1517,20 @@
       const pt = state.particles[i];
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
+      if (pt.shape === "sparkle") {
+        pt.vx *= Math.max(0, 1 - dt * 3.2);
+        pt.vy *= Math.max(0, 1 - dt * 3.2);
+        pt.spin += dt * 5;
+      }
       pt.life -= dt;
       if (pt.life <= 0) state.particles.splice(i, 1);
+    }
+
+    for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = state.floatingTexts[i];
+      ft.y -= 34 * dt;
+      ft.life -= dt;
+      if (ft.life <= 0) state.floatingTexts.splice(i, 1);
     }
 
     // 7. Check Runic Exit Portal
@@ -1563,7 +1604,7 @@
 
     // 7. Collectible Relics (Gems)
     for (const gem of state.gems) {
-      if (!gem.collected) drawGem(gem);
+      if (!gem.collected || gem.collectAnim < 1) drawGem(gem);
     }
 
     // 8. Noise Ripple Rings
@@ -1601,8 +1642,9 @@
     }
     drawLightingOverlay();
 
-    // 13. Floating Dust Motes & In-Canvas Banner
+    // 13. Floating Dust Motes, Point Popups & In-Canvas Banner
     drawDustAndBanner();
+    drawFloatingTexts();
 
     ctx.restore();
   }
@@ -1868,6 +1910,20 @@
     ctx.restore();
   }
 
+  function drawFourPointStar(arm) {
+    ctx.beginPath();
+    ctx.moveTo(0, -arm);
+    ctx.lineTo(arm * 0.28, -arm * 0.28);
+    ctx.lineTo(arm, 0);
+    ctx.lineTo(arm * 0.28, arm * 0.28);
+    ctx.lineTo(0, arm);
+    ctx.lineTo(-arm * 0.28, arm * 0.28);
+    ctx.lineTo(-arm, 0);
+    ctx.lineTo(-arm * 0.28, -arm * 0.28);
+    ctx.closePath();
+    ctx.fill();
+  }
+
   function drawCrystalSparkles(cx, cy, color, orbitRadius, seed, count = 4) {
     for (let i = 0; i < count; i++) {
       const phase = state.time * 1.45 + seed + i * ((Math.PI * 2) / count);
@@ -1880,17 +1936,7 @@
       ctx.translate(rx, ry);
       ctx.globalAlpha = 0.25 + twinkle * 0.7;
       ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.moveTo(0, -arm);
-      ctx.lineTo(arm * 0.28, -arm * 0.28);
-      ctx.lineTo(arm, 0);
-      ctx.lineTo(arm * 0.28, arm * 0.28);
-      ctx.lineTo(0, arm);
-      ctx.lineTo(-arm * 0.28, arm * 0.28);
-      ctx.lineTo(-arm, 0);
-      ctx.lineTo(-arm * 0.28, -arm * 0.28);
-      ctx.closePath();
-      ctx.fill();
+      drawFourPointStar(arm);
 
       ctx.fillStyle = color;
       ctx.beginPath();
@@ -1980,81 +2026,125 @@
   }
 
   function drawGem(gem) {
-    const isL1 = state.levelIndex === 0;
-    const bob = Math.sin(state.time * 3.0 + gem.bobOffset) * 4.2;
+    if (gem.collected && gem.collectAnim >= 1) return;
+
+    const anim = gem.collected ? gem.collectAnim : 0;
+    const bob = gem.collected ? -anim * 20 : Math.sin(state.time * 3.0 + gem.bobOffset) * 4.2;
     const pulse = 0.86 + 0.14 * Math.sin(state.time * 3.8 + gem.bobOffset);
     const shimmer = 0.45 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(state.time * 2.6 + gem.bobOffset), 2);
+    const collectScale = gem.collected ? (1 + anim * 0.45) * (1 - anim) : 1;
 
     ctx.save();
     ctx.translate(gem.x, gem.y);
 
-    // Subtle shadow beneath floating relic
-    const shadowScale = 1 - bob / 18;
-    ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
-    ctx.beginPath();
-    ctx.ellipse(0, 13, 8 * shadowScale, 3.2 * shadowScale, 0, 0, Math.PI * 2);
-    ctx.fill();
+    if (gem.collected) {
+      // Expanding silent collection shockwave ring
+      ctx.save();
+      ctx.globalAlpha = (1 - anim) * 0.85;
+      ctx.strokeStyle = gem.color;
+      ctx.lineWidth = 2.4 * (1 - anim * 0.6);
+      ctx.beginPath();
+      ctx.arc(0, 0, 10 + anim * 32, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#fff3b8";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 6 + anim * 22, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      // Subtle shadow beneath floating relic
+      const shadowScale = 1 - bob / 18;
+      ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+      ctx.beginPath();
+      ctx.ellipse(0, 13, 8 * shadowScale, 3.2 * shadowScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.translate(0, bob);
+    if (gem.collected) {
+      ctx.globalAlpha = Math.max(0, 1 - anim);
+      ctx.rotate(anim * 3.2);
+      ctx.scale(collectScale, collectScale);
+    }
 
-    const glowRadius = (isL1 ? 29 : 26) * pulse;
+    const glowRadius = 29 * pulse;
     const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, glowRadius);
-    glow.addColorStop(0, `${gem.color}bb`);
-    glow.addColorStop(0.5, `${gem.color}44`);
+    glow.addColorStop(0, `${gem.color}cc`);
+    glow.addColorStop(0.5, `${gem.color}48`);
     glow.addColorStop(1, `${gem.color}00`);
     ctx.fillStyle = glow;
     ctx.beginPath();
     ctx.arc(0, 0, glowRadius, 0, Math.PI * 2);
     ctx.fill();
 
-    // Gentle rotating aura rays across all levels
+    // Gentle rotating aura rays across all 5 levels
     ctx.save();
     ctx.rotate(state.time * 0.95 + gem.bobOffset);
-    ctx.strokeStyle = `${gem.color}77`;
+    ctx.strokeStyle = `${gem.color}80`;
     ctx.lineWidth = 1.25;
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2;
       ctx.beginPath();
       ctx.moveTo(Math.cos(a) * 11.5, Math.sin(a) * 11.5);
-      ctx.lineTo(Math.cos(a) * 16.5, Math.sin(a) * 16.5);
+      ctx.lineTo(Math.cos(a) * 17, Math.sin(a) * 17);
       ctx.stroke();
     }
     ctx.restore();
 
-    if (isL1) {
-      // Golden relic bezel ring behind gem in Level 1
-      ctx.strokeStyle = "#f0b95b";
-      ctx.lineWidth = 2;
+    // Ornate golden relic setting & 4 corner prongs across all 5 levels
+    ctx.strokeStyle = "#f0b95b";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10.6, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = "#ffe08a";
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
       ctx.beginPath();
-      ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.arc(Math.cos(a) * 10.6, Math.sin(a) * 10.6, 1.8, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // Diamond facet shape
+    // Faceted gemstone crown & inner core
     ctx.fillStyle = gem.color;
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(0, -11);
-    ctx.lineTo(9, 0);
-    ctx.lineTo(0, 11);
-    ctx.lineTo(-9, 0);
+    ctx.moveTo(0, -11.5);
+    ctx.lineTo(9.2, 0);
+    ctx.lineTo(0, 11.5);
+    ctx.lineTo(-9.2, 0);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Animated inner specular glint
-    ctx.fillStyle = `rgba(255, 255, 255, ${shimmer})`;
+    // Inner dark contrast facet for jewel depth
+    ctx.fillStyle = "rgba(10, 12, 24, 0.22)";
     ctx.beginPath();
-    ctx.moveTo(0, -7.5);
-    ctx.lineTo(4.2, -1);
-    ctx.lineTo(0, 1.4);
-    ctx.lineTo(-4.2, -1);
+    ctx.moveTo(0, 1.5);
+    ctx.lineTo(5.2, 0);
+    ctx.lineTo(0, 7.5);
+    ctx.lineTo(-5.2, 0);
     ctx.closePath();
     ctx.fill();
 
-    // Orbiting twinkle sparkles around collectible relic crystals
-    drawCrystalSparkles(0, 0, gem.color, 17, gem.bobOffset, 4);
+    // Animated inner specular glint
+    ctx.fillStyle = `rgba(255, 255, 255, ${shimmer})`;
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(4.4, -1);
+    ctx.lineTo(0, 1.5);
+    ctx.lineTo(-4.4, -1);
+    ctx.closePath();
+    ctx.fill();
+
+    if (!gem.collected) {
+      // Orbiting twinkle sparkles around collectible relics
+      drawCrystalSparkles(0, 0, gem.color, 17.5, gem.bobOffset, 4);
+    }
 
     ctx.restore();
   }
@@ -2610,12 +2700,42 @@
 
   function drawParticles() {
     for (const pt of state.particles) {
+      const alpha = Math.max(0, pt.life / pt.maxLife);
       ctx.save();
-      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-      ctx.fillStyle = pt.color;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.globalAlpha = alpha;
+      if (pt.shape === "sparkle") {
+        ctx.translate(pt.x, pt.y);
+        ctx.rotate(pt.spin || 0);
+        ctx.fillStyle = pt.color;
+        drawFourPointStar(pt.size * (0.65 + alpha * 0.55));
+      } else {
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawFloatingTexts() {
+    for (const ft of state.floatingTexts) {
+      const progress = 1 - ft.life / ft.maxLife;
+      const alpha = progress < 0.2 ? progress / 0.2 : Math.max(0, ft.life / (ft.maxLife * 0.8));
+      const pop = progress < 0.16 ? 0.85 + (progress / 0.16) * 0.22 : 1.07 - progress * 0.07;
+
+      ctx.save();
+      ctx.translate(ft.x, ft.y);
+      ctx.scale(pop, pop);
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.font = "bold 14px Georgia, serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.strokeStyle = "rgba(8, 10, 16, 0.9)";
+      ctx.lineWidth = 3.5;
+      ctx.strokeText(ft.text, 0, 0);
+      ctx.fillStyle = "#ffe599";
+      ctx.fillText(ft.text, 0, 0);
       ctx.restore();
     }
   }
