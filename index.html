@@ -63,6 +63,9 @@
         <button id="btn-pause" class="icon-btn" type="button" title="Pause Game (P)" aria-label="Pause Game">
           Pause
         </button>
+        <button id="btn-restart-hud" class="icon-btn restart-btn" type="button" title="Restart Current Level (R)" aria-label="Restart Level">
+          Restart
+        </button>
       </div>
     </header>
 
@@ -133,6 +136,21 @@
             <button id="btn-main-menu" class="secondary-btn" type="button">Main Menu</button>
           </div>
           <p class="pause-shortcut">Press <kbd>P</kbd> or <kbd>Esc</kbd> to resume</p>
+        </div>
+      </section>
+
+      <!-- Restart Confirmation Overlay -->
+      <section id="overlay-confirm-restart" class="overlay overlay-pause" aria-labelledby="confirm-restart-heading">
+        <div class="modal-card compact pause-card">
+          <p class="eyebrow">CONFIRM RESTART</p>
+          <h2 id="confirm-restart-heading">Restart This Level?</h2>
+          <p id="confirm-restart-text" class="subtitle">
+            Your position, chamber timer, relics, and obstacles in this level will reset.
+          </p>
+          <div class="btn-row">
+            <button id="btn-confirm-restart" class="primary-btn" type="button">Restart Level</button>
+            <button id="btn-confirm-cancel" class="secondary-btn" type="button">Cancel</button>
+          </div>
         </div>
       </section>
 

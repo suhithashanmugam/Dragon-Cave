@@ -327,6 +327,17 @@ body {
   transform: translateY(1px);
 }
 
+.icon-btn.restart-btn {
+  border-color: rgba(255, 118, 72, 0.5);
+  background: rgba(255, 91, 46, 0.16);
+  color: #ffd9c7;
+}
+
+.icon-btn.restart-btn:hover {
+  background: rgba(255, 91, 46, 0.28);
+  border-color: rgba(255, 136, 92, 0.8);
+}
+
 /* Canvas Stage */
 .canvas-stage {
   position: relative;

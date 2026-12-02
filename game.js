@@ -21,9 +21,11 @@
 
   const overlayStart = document.getElementById("overlay-start");
   const overlayPause = document.getElementById("overlay-pause");
+  const overlayConfirmRestart = document.getElementById("overlay-confirm-restart");
   const overlayLevel = document.getElementById("overlay-level");
   const overlayEnd = document.getElementById("overlay-end");
 
+  const confirmRestartText = document.getElementById("confirm-restart-text");
   const levelBonusBox = document.getElementById("level-bonus-box");
   const levelSummary = document.getElementById("level-summary");
   const pauseChamber = document.getElementById("pause-chamber");
@@ -37,10 +39,13 @@
 
   const btnStart = document.getElementById("btn-start");
   const btnPause = document.getElementById("btn-pause");
+  const btnRestartHud = document.getElementById("btn-restart-hud");
   const btnMute = document.getElementById("btn-mute");
   const btnResume = document.getElementById("btn-resume");
   const btnRestartPause = document.getElementById("btn-restart-pause");
   const btnMainMenu = document.getElementById("btn-main-menu");
+  const btnConfirmRestart = document.getElementById("btn-confirm-restart");
+  const btnConfirmCancel = document.getElementById("btn-confirm-cancel");
   const btnNextLevel = document.getElementById("btn-next-level");
   const btnPlayAgain = document.getElementById("btn-play-again");
 
@@ -732,6 +737,8 @@
     totalRelicsCollected: 0,
     levelStartScore: 0,
     levelStartRelics: 0,
+    levelStartTime: 0,
+    confirmReturnMode: "playing",
     lastStealthBonus: 0,
     elapsedTime: 0,
     time: 0,
@@ -788,8 +795,8 @@
   window.addEventListener("resize", resizeCanvas);
 
   function showOverlay(target) {
-    [overlayStart, overlayPause, overlayLevel, overlayEnd].forEach((el) => {
-      el.classList.toggle("visible", el === target);
+    [overlayStart, overlayPause, overlayConfirmRestart, overlayLevel, overlayEnd].forEach((el) => {
+      if (el) el.classList.toggle("visible", el === target);
     });
   }
 
@@ -888,6 +895,7 @@
     resetScoreTrackers(0, 0);
     state.levelStartScore = 0;
     state.levelStartRelics = 0;
+    state.levelStartTime = 0;
     state.lastStealthBonus = 0;
     state.elapsedTime = 0;
     loadLevel(0);
@@ -920,10 +928,29 @@
     }
   }
 
+  function openRestartConfirm() {
+    if (state.mode !== "playing" && state.mode !== "paused") return;
+    state.confirmReturnMode = state.mode;
+    state.mode = "confirmRestart";
+    clearActiveInputs();
+    if (confirmRestartText && state.level) {
+      confirmRestartText.textContent = `Restart Depth ${state.levelIndex + 1} (${state.level.name})? Your position, chamber timer, relics, and obstacles will reset.`;
+    }
+    showOverlay(overlayConfirmRestart);
+  }
+
+  function cancelRestartConfirm() {
+    if (state.mode !== "confirmRestart") return;
+    state.mode = state.confirmReturnMode === "paused" ? "paused" : "playing";
+    btnPause.textContent = state.mode === "paused" ? "Resume" : "Pause";
+    showOverlay(state.mode === "paused" ? overlayPause : null);
+  }
+
   function restartCurrentLevel() {
     sfx.ensureContext();
     clearActiveInputs();
     resetScoreTrackers(state.levelStartScore, state.levelStartRelics);
+    state.elapsedTime = state.levelStartTime;
     loadLevel(state.levelIndex);
     state.mode = "playing";
     btnPause.textContent = "Pause";
@@ -936,6 +963,7 @@
     resetScoreTrackers(0, 0);
     state.levelStartScore = 0;
     state.levelStartRelics = 0;
+    state.levelStartTime = 0;
     state.lastStealthBonus = 0;
     state.elapsedTime = 0;
     loadLevel(0);
@@ -980,17 +1008,22 @@
         triggerDash();
       }
     } else if (code === "KeyP" || code === "Escape") {
-      if (state.mode === "playing" || state.mode === "paused") {
+      if (state.mode === "confirmRestart" && code === "Escape") {
+        cancelRestartConfirm();
+      } else if (state.mode === "playing" || state.mode === "paused") {
         pauseGame();
       }
     } else if (code === "KeyR") {
-      if (state.mode === "playing" || state.mode === "paused" || state.mode === "gameover" || state.mode === "victory") {
+      if (state.mode === "playing" || state.mode === "paused") {
+        openRestartConfirm();
+      } else if (state.mode === "gameover" || state.mode === "victory") {
         startGame();
       }
     } else if (code === "KeyM") {
       toggleMuteUI();
     } else if (code === "Enter") {
       if (state.mode === "start") startGame();
+      else if (state.mode === "confirmRestart") restartCurrentLevel();
       else if (state.mode === "levelComplete") advanceLevel();
       else if (state.mode === "gameover" || state.mode === "victory") startGame();
     }
@@ -1011,6 +1044,7 @@
     if (state.levelIndex + 1 < LEVELS.length) {
       state.levelStartScore = state.score;
       state.levelStartRelics = state.totalRelicsCollected;
+      state.levelStartTime = state.elapsedTime;
       loadLevel(state.levelIndex + 1);
       state.mode = "playing";
       btnPause.textContent = "Pause";
@@ -1020,10 +1054,13 @@
 
   btnStart.addEventListener("click", startGame);
   btnPause.addEventListener("click", pauseGame);
+  btnRestartHud.addEventListener("click", openRestartConfirm);
   btnMute.addEventListener("click", toggleMuteUI);
   btnResume.addEventListener("click", pauseGame);
-  btnRestartPause.addEventListener("click", restartCurrentLevel);
+  btnRestartPause.addEventListener("click", openRestartConfirm);
   btnMainMenu.addEventListener("click", returnToMainMenu);
+  btnConfirmRestart.addEventListener("click", restartCurrentLevel);
+  btnConfirmCancel.addEventListener("click", cancelRestartConfirm);
   btnNextLevel.addEventListener("click", advanceLevel);
   btnPlayAgain.addEventListener("click", startGame);
 
@@ -1237,7 +1274,7 @@
   }
 
   function updateScoreAnimation(dt) {
-    if (state.mode === "paused") return;
+    if (state.mode === "paused" || state.mode === "confirmRestart") return;
 
     let changed = false;
     if (state.displayScore < state.score) {
@@ -1344,7 +1381,7 @@
   // Main Update Loop
   // ---------------------------------------------------------------------------
   function update(dt) {
-    if (state.mode === "paused") return;
+    if (state.mode === "paused" || state.mode === "confirmRestart") return;
 
     state.time += dt;
 
